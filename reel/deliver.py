@@ -1,8 +1,8 @@
 """Step 8, deliver: put a passed reel where Nick reviews it, and record the tracker change.
 
 Copies the final video, caption.txt and contact sheet to Drive "2 For Review/<id> - <title>/" and
-appends a row to jobs/tracker-updates.csv (the agent applies it to the Reel Tracker if it has a Google
-Sheets tool; otherwise Nick or the Claude app applies it).
+appends a row to jobs/tracker-updates.csv, which the agent then applies to the Reel Tracker with its Google
+Sheets tool (see .claude/skills/deliver/SKILL.md).
 """
 import csv
 import re

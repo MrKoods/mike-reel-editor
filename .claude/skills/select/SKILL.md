@@ -9,8 +9,8 @@ You are a picture editor choosing takes. Inputs: `jobs/JOB/segments.md`, `librar
 
 ## 1. Which script(s) is this clip?
 Compare the segments to the `exact` text of each script in the library. A clip can hold one reel, several
-reels, or retakes of one. If nothing matches, stop and ask Nick which script it is (it may need adding to
-the library: see `library/README.md`).
+reels, or retakes of one. If nothing matches, first refresh the library from the tracker (see `library/README.md`); if it
+still doesn't match, stop and ask Nick which script it is.
 
 ## 2. Pick the takes, line by line
 Go through the script in order. For each line, find every segment (or part of one) where Mike says it.
