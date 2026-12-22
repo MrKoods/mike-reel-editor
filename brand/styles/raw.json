@@ -1,0 +1,12 @@
+{
+  "_about": "Talking-to-a-friend version: hard cuts, plain white captions, no music, no graphics, no grade.",
+  "transition": "cut",
+  "captions": "plain",
+  "popups": false,
+  "hook": false,
+  "progress_bar": false,
+  "shade": false,
+  "music": null,
+  "sfx": false,
+  "grade": null
+}

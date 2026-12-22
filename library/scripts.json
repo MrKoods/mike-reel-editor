@@ -1,0 +1,62 @@
+[
+  {
+    "id": "1.1A",
+    "topic": "Could they keep the house?",
+    "worry": "If something happened to me",
+    "version": "Question",
+    "exact": "Could your family keep the house if your paycheck stopped tomorrow?\nNot forever. Just the next six months.\nThe mortgage. The lights. The groceries. The car.\nMost couples know who pays which bill.\nFewer have asked what happens if one of those paychecks goes away.\nIt's not a fun question, so it usually gets skipped.\nYou don't need a spreadsheet to start.\nSit down tonight and ask each other three things.\nWhat do we spend in a month?\nWhat would we still have coming in?\nAnd could we stay here?\nIt's a hard question. It's a lot easier to ask at the kitchen table now.",
+    "on_screen": "Could they keep the house?\nJust the next 6 months\nCould we stay here?",
+    "direction": "Calm, eye level. Pause after the first line.",
+    "batch": "2026-12-20 batch 1"
+  },
+  {
+    "id": "1.3B",
+    "topic": "Is your old policy still enough?",
+    "worry": "If something happened to me",
+    "version": "Everyday scene",
+    "exact": "Say you got a life insurance policy at thirty-two.\nOne kid, a small apartment, one car payment. It made sense for that life.\nNow you're forty-seven.\nTwo kids. A mortgage. And a mom who needs a little help every week.\nSame policy.\nNobody did anything wrong. You were busy living.\nLife just moved, and the paperwork didn't.\nSo here's a simple check. Pull out your policy and ask two questions.\nWho would this take care of today?\nAnd for how long?\nIf the answer doesn't match the life you have now, it might be time to read it again.",
+    "on_screen": "Example\nAge 32 → Age 47\nSame policy",
+    "direction": "Keep \"Example\" on screen. Pause before \"Same policy.\"",
+    "batch": "2026-12-20 batch 1"
+  },
+  {
+    "id": "1.4A",
+    "topic": "What people get wrong about cost",
+    "worry": "If something happened to me",
+    "version": "Question",
+    "exact": "What do you think life insurance costs? Say a number out loud.\nGot it?\nAbout three out of four people guess too high.\nAnd close to half say they were pretty much guessing.\nThat matters, because cost is the top reason people give for not having enough coverage.\nWhat it actually costs depends on your age, your health, how much coverage, and for how long.\nSo nobody online can tell you your number, including me.\nIt may be less than you pictured.\nIt may not.\nEither way, it's worth knowing the real number.\nJust don't let a guess make the decision for you.",
+    "on_screen": "Say a number out loud\nAbout 3 in 4 guess too high\nSource: 2026 Insurance Barometer Study, LIMRA and Life Happens",
+    "direction": "Leave a beat after \"out loud.\" Never give an example price.",
+    "batch": "2026-12-20 batch 1"
+  },
+  {
+    "id": "2.2A",
+    "topic": "What an annuity is",
+    "worry": "Will our money last?",
+    "version": "Question",
+    "exact": "What is an annuity, in plain English?\nIt's a contract with an insurance company.\nYou put money in, and they make payments back to you, starting now or later.\nSome are set up to pay for as long as you live.\nThat's why people look at them when they're worried about outliving their savings.\nThere are tradeoffs.\nYour money can be tied up for years.\nTaking it out early can cost you.\nAnd the payments depend on the company being able to pay.\nThere are different kinds, and they work differently.\nIt's a tool. It fits some people and not others.\nThe real question is whether one fits you.",
+    "on_screen": "What is an annuity?\nMoney in → payments back\nTradeoffs: time, charges, the company's strength",
+    "direction": "Neutral, like a teacher. Never say \"guaranteed\" and never name a product. Filmed as a whiteboard version (YOU box, INSURANCE COMPANY box, arrows, TRADEOFFS list).",
+    "batch": "2026-12-20 batch 1"
+  },
+  {
+    "id": "2.4C",
+    "topic": "The ten years before you retire",
+    "worry": "Will our money last?",
+    "version": "Myth",
+    "exact": "\"I'll deal with retirement when I get there.\"\nYou've probably heard someone say that. Maybe you've said it.\nThere's always something more urgent.\nBut by the time you get there, a lot of the choices are already made.\nIn the years before, you can still adjust.\nWork a little longer. Pay something off. Change what you save.\nFigure out what income you'll actually have coming in.\nAfter that, you're mostly living with the plan you have, or the one you don't.\nYou don't need it all figured out today.\nStart with one Saturday and one piece of paper.\nFuture you is going to have opinions. Check in with them now.",
+    "on_screen": "\"I'll deal with it later\"\nFuture you has opinions",
+    "direction": "Friendly, never scary.",
+    "batch": "2026-12-20 batch 1"
+  },
+  {
+    "id": "4.1A",
+    "topic": "Who gets your accounts?",
+    "worry": "Are we doing this right?",
+    "version": "Question",
+    "exact": "Who gets your 401(k) if something happens to you? Are you sure?\nIt may not be who your will says.\nFor retirement accounts and life insurance, the name on the beneficiary form generally comes first.\nThat's the form you filled out on your first day.\nMaybe years ago.\nSomewhere between the parking pass and the ID photo.\nSince then, maybe you got married. Had kids. Got divorced.\nThe form doesn't know any of that unless you told it.\nSo log in this week and read the name.\nIt takes a few minutes.",
+    "on_screen": "Are you sure?\nThe form generally comes first\nLog in. Read the name.",
+    "direction": "Curious, then serious on line 3.",
+    "batch": "2026-12-20 batch 1"
+  }
+]

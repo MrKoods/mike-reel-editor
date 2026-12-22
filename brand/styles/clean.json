@@ -1,0 +1,13 @@
+{
+  "_about": "Calm version: same cuts and swipes, captions only, quiet music, no pop-ups or sound effects.",
+  "transition": "swipe",
+  "swipe": 0.2,
+  "captions": "karaoke",
+  "popups": false,
+  "hook": true,
+  "progress_bar": false,
+  "shade": true,
+  "music": {"file": "vinyl-sunrise.mp3", "db": -27},
+  "sfx": false,
+  "grade": "eq=contrast=1.06:saturation=1.04,curves=master='0/0 0.25/0.23 0.75/0.77 1/1',unsharp=5:5:0.6"
+}

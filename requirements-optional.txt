@@ -1,0 +1,3 @@
+# Optional: DeepFilterNet voice cleanup (set "voice_cleanup": "deepfilternet" in studio.json).
+# Needs PyTorch, a large install. Install the CPU build first: https://pytorch.org
+deepfilternet

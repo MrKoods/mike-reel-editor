@@ -1,0 +1,107 @@
+{
+  "_source": "Content tab of the Mike Sale Cycle Master Plan (\"Words that never appear\" and \"Honesty and NYL guardrails\"), copied 2026-12-19. Edit the Content tab first, then this file.",
+  "_sync": "A second copy of this file lives in MrKoods/mike-lead-engine (rules/compliance.json), used by the email engine. Change both copies together.",
+  "banned_phrases": [
+    {
+      "text": "new york life",
+      "why": "No NYL mentions"
+    },
+    {
+      "text": "nyl",
+      "why": "No NYL mentions",
+      "whole_word": true
+    },
+    {
+      "text": "guaranteed",
+      "why": "Promise language"
+    },
+    {
+      "text": "guarantee",
+      "why": "Promise language"
+    },
+    {
+      "text": "best policy",
+      "why": "Recommendation language"
+    },
+    {
+      "text": "you should get",
+      "why": "Recommendation language"
+    },
+    {
+      "text": "you should buy",
+      "why": "Recommendation language"
+    },
+    {
+      "text": "happened to me",
+      "why": "Fake testimonial"
+    },
+    {
+      "text": "quote",
+      "why": "Pricing talk",
+      "whole_word": true
+    },
+    {
+      "text": "premium",
+      "why": "Pricing talk",
+      "whole_word": true
+    },
+    {
+      "text": "you would qualify",
+      "why": "Eligibility call"
+    },
+    {
+      "text": "you will qualify",
+      "why": "Eligibility call"
+    },
+    {
+      "text": "you should qualify",
+      "why": "Eligibility call"
+    },
+    {
+      "text": "financial advisor",
+      "why": "Mike is never called a financial advisor"
+    },
+    {
+      "text": "risk-free",
+      "why": "Promise language"
+    },
+    {
+      "text": "free money",
+      "why": "Promise language"
+    }
+  ],
+  "product_names": [
+    "Secure Term",
+    "Level Term",
+    "Custom Whole Life",
+    "Secure Wealth Plus",
+    "Market Wealth Plus",
+    "Asset Flex",
+    "My Care",
+    "Secure Care",
+    "MyIncome Protector"
+  ],
+  "patterns": [
+    {
+      "regex": "\\$\\s?\\d",
+      "why": "No prices, rates or dollar payout figures"
+    },
+    {
+      "regex": "\\b\\d+(\\.\\d+)?\\s?%",
+      "why": "Rates or percentages need a source on screen"
+    },
+    {
+      "regex": "\\byou need \\$",
+      "why": "Coverage amount for them"
+    }
+  ],
+  "promise_cues": [
+    {
+      "all": [
+        "comment",
+        "send"
+      ],
+      "why": "A comment-for-freebie promise: the freebie must be marked ready in the tracker before posting"
+    }
+  ]
+}

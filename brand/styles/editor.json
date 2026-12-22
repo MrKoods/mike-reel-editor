@@ -1,0 +1,13 @@
+{
+  "_about": "The approved look (Dec 2026): quick swipes, karaoke captions, pop-ups, hook label, progress bar, music, sound effects, light grade.",
+  "transition": "swipe",
+  "swipe": 0.2,
+  "captions": "karaoke",
+  "popups": true,
+  "hook": true,
+  "progress_bar": true,
+  "shade": true,
+  "music": {"file": "vinyl-sunrise.mp3", "db": -23},
+  "sfx": true,
+  "grade": "eq=contrast=1.06:saturation=1.04,curves=master='0/0 0.25/0.23 0.75/0.77 1/1',unsharp=5:5:0.6"
+}

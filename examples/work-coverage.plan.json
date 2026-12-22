@@ -1,0 +1,29 @@
+{
+  "_about": "The graphics from the approved work-coverage reel (Dec 2026), as a plan.",
+  "hook": {"text": "Life insurance through work", "until": {"t": 4.3}},
+  "pops": [
+    {"start": {"t": 1.9}, "end": {"t": 4.3}, "chips": [
+      {"at": {"word": "plan"}, "icon": "x", "text": "A plan", "style": "strike"},
+      {"at": {"word": "perk"}, "icon": "check", "text": "A perk"}]},
+    {"start": {"word": "free", "offset": -0.05}, "end": {"word": "but", "offset": -0.1}, "chips": [
+      {"at": {"word": "free", "offset": -0.05}, "text": "Free or cheap?", "style": "gold"},
+      {"at": {"word": "take"}, "icon": "check", "text": "Take it"}]},
+    {"start": {"word": "usually", "offset": -0.1}, "end": {"word": "if", "offset": -0.1}, "chips": [
+      {"at": {"word": "usually", "offset": -0.1}, "icon": "chain", "text": "Tied to the job"}]},
+    {"start": {"word": "quit", "offset": -0.05}, "end": {"word": "and", "nth": 3, "offset": -0.1}, "layout": "row",
+     "dim": {"at": {"word": "goes"}, "chips": [0, 1, 2]}, "chips": [
+      {"at": {"word": "quit", "offset": -0.05}, "text": "Quit", "style": "dark"},
+      {"at": {"word": "switch", "offset": -0.05}, "text": "Switch jobs", "style": "dark"},
+      {"at": {"word": "laid", "offset": -0.05}, "text": "Laid off", "style": "dark"},
+      {"at": {"word": "goes"}, "icon": "x", "text": "Coverage ends"}]},
+    {"start": {"word": "smaller", "offset": -0.1}, "end": {"word": "the", "nth": 4, "offset": -0.1}, "chips": [
+      {"at": {"word": "smaller", "offset": -0.1}, "text": "Smaller than you think", "style": "shrink"}]},
+    {"start": {"word": "mortgage", "offset": -0.05}, "end": {"word": "so", "offset": -0.1}, "chips": [
+      {"at": {"word": "mortgage", "offset": -0.05}, "icon": "house", "text": "Mortgage", "style": "strike"},
+      {"at": {"word": "income", "offset": -0.05}, "icon": "cash", "text": "Income", "style": "strike"}]},
+    {"start": {"word": "keep", "offset": -0.05}, "end": {"word": "comment", "offset": 0.55}, "chips": [
+      {"at": {"word": "keep", "offset": -0.05}, "icon": "check", "text": "Keep it"},
+      {"at": {"word": "whole", "offset": -0.05}, "icon": "x", "text": "Your whole plan", "style": "strike"}]}
+  ],
+  "hits": [{"word": "stuck"}]
+}

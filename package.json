@@ -1,0 +1,10 @@
+{
+  "name": "reel-factory",
+  "private": true,
+  "description": "Pins the HyperFrames version the reel factory renders with. Python drives it through npx.",
+  "scripts": {
+    "check": "npx --yes hyperframes@0.10.43 check",
+    "render": "npx --yes hyperframes@0.10.43 render"
+  },
+  "engines": { "node": ">=22" }
+}
