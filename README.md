@@ -50,8 +50,30 @@ Open the repo in VS Code, start Claude Code, and say **"edit the inbox"**. It ru
 for every new clip and stops with a paper edit for you. Approve it, and it carries on to delivery.
 `python -m reel status` shows where every clip is.
 
+## Dashboard (no terminal needed)
+Double-click **Mike Reel Dashboard** on the Desktop (or `Mike Reel Dashboard.cmd` in this folder). It opens
+<http://127.0.0.1:8765> in the browser; leave its black window open while you use it, close it to stop.
+To put the shortcut on the Desktop again: `python -m reel dashboard --install-shortcut`.
+
+- **Board**: every reel as a card in the column of the step it's at (1 Intake ... 9 Feedback), takes of the same
+  script grouped together (star the one you prefer), with its status (ready to run, waiting for you, needs Claude,
+  HOLD, failed), compliance flags, LOOK AT notes and steps that are out of date. Top bar: new clips in
+  "1 Inbox", what's waiting for you, `reel doctor`, and a done / now / next checklist for the batch.
+- **Reel page** (click a card): working copy, rough cut and final render side by side with the transcript (click a
+  word to jump; the word being spoken lights up), the LOOK AT lines (click to hear each one), compliance flags with
+  their times, the paper edit, the script next to what Mike said, QC results, contact sheet and post caption.
+- **Your review**: Keep / Cut / Not sure for each LOOK AT line (`reels/<id>/decisions.json`), notes
+  (`reels/<id>/nick-notes.md`), Approve paper edit, Mark as preferred take. These only save files; Claude applies
+  them at the start of its next session.
+- **Steps**: buttons run log, select, approve, assemble, finish, qc and deliver (each asks first; deliver asks you
+  to type the reel id) with live output, one at a time per clip. A compliance HOLD disables finish, qc and deliver
+  and says why. Steps that need judgment (choosing takes, the graphics plan, the caption) show "needs Claude" with
+  a line to copy into Claude Code.
+
+It only reads the job files, serves videos to your own PC (localhost), and never edits Raw Archive or posts anything.
+
 ## Files
-`reel/` code · `.claude/skills/` the nine skills · `CLAUDE.md` the harness · `brand/styles/` looks ·
+`reel/` code (`reel/dashboard.py` + `reel/dashboard_static/` the dashboard) · `.claude/skills/` the nine skills · `CLAUDE.md` the harness · `brand/styles/` looks ·
 `assets/` CC0 music and sound effects (`ASSETS.md`) · `rules/compliance.json` banned words (if the email
 engine gets its own copy later, keep both in sync) · `rules/editing-rules.md` rules learned from reviews ·
 `library/scripts.json` scripts to match against · `examples/` approved graphics plan.

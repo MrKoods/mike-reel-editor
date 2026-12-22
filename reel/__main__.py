@@ -12,6 +12,7 @@
   python -m reel qc JOB --reel ID                      step 7: machine checks + contact sheet
   python -m reel deliver JOB --reel ID                 step 8: copy to Drive 2 For Review, log tracker change
   python -m reel lint TEXT_OR_FILE                     compliance check on any text
+  python -m reel dashboard [--install-shortcut]        Nick's dashboard in the browser (localhost)
 JOB is a job folder name or the raw clip name (IMG_2786). --style defaults to studio.json's default_style.
 """
 import argparse
@@ -68,6 +69,8 @@ def main(argv=None):
         if name == "deliver":
             p.add_argument("--force", action="store_true", help="deliver even if QC held it (Nick's call)")
     l = sub.add_parser("lint"); l.add_argument("text")
+    d = sub.add_parser("dashboard"); d.add_argument("--port", type=int, default=8765)
+    d.add_argument("--no-browser", action="store_true"); d.add_argument("--install-shortcut", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd in ("setup", "doctor"):
@@ -80,6 +83,12 @@ def main(argv=None):
         return 1 if bad else 0
     if a.cmd == "status":
         return cmd_status(a)
+    if a.cmd == "dashboard":
+        from . import dashboard
+        if a.install_shortcut:
+            print(f"Shortcut: {dashboard.install_shortcut()}  (double-click it to open the dashboard)")
+            return 0
+        return dashboard.serve(a.port, open_browser=not a.no_browser)
     if a.cmd == "intake":
         jobs = intake.run(a.inbox, archive=not a.keep)
         for j in jobs:

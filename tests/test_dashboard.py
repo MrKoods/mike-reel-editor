@@ -1,0 +1,307 @@
+"""Tests for the dashboard's file readers and writers (reel/dashboard.py). Temp job folders only: no video,
+no speech model, and nothing in the real jobs/ folder is touched."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import reel.dashboard as D  # noqa: E402
+
+
+NOTES = ('Full take kept. IMPROVISED. LOOK AT: the ending "find a policy such as the Whole Life" names policy '
+         'types (FLAGGED: "premium" is banned; really); "as you can see... make the most money" is return talk; '
+         'the take never covers the tradeoffs. Without it the take ends on "...that you live in today."')
+TEXT = ("So you want to find a policy such as the Whole Life that fits. As you can see here you can make the most "
+        "money possible. Talk to a financial advisor today. That you live in today.")
+
+
+def _words(text, t0=0.0):
+    out, t = [], t0
+    for w in text.split():
+        out.append({"text": w, "start": round(t, 3), "end": round(t + 0.3, 3)})
+        t += 0.4
+    return out
+
+
+def _at(epoch):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(epoch))
+
+
+@pytest.fixture
+def jobs(tmp_path, monkeypatch):
+    import reel.studio as S
+    root = tmp_path / "jobs"
+    root.mkdir()
+    monkeypatch.setattr(S, "JOBS", root)
+    return root
+
+
+def make_job(root, name="2026-12-21_IMG_1000", reel="1.3B", notes=NOTES, text=TEXT, base=None):
+    """A job at 'assemble done', its steps a minute apart, plus every file the dashboard reads."""
+    base = base or time.time() - 3600
+    jd = root / name
+    rd = jd / "reels" / reel
+    rd.mkdir(parents=True)
+    src = _words(text, 2.0)
+    segs = [{"seg": 1, "a": 1.9, "ve": src[-1]["end"] + 0.4, "text": text,
+             "words": [{**w, "k": k} for k, w in enumerate(src)]}]
+    (jd / "segments.json").write_text(json.dumps(segs))
+    (jd / "words_source.json").write_text(json.dumps(src))
+    (jd / "edl.json").write_text(json.dumps({"reels": [{"id": reel, "segments": [{"seg": 1}], "notes": notes}],
+                                             "unused": []}))
+    os.utime(jd / "edl.json", (base + 100, base + 100))
+    (rd / "words.json").write_text(json.dumps(_words(text, 0.1)))
+    (rd / "shots.json").write_text(json.dumps([{"a": 1.9, "ve": 40.0}]))
+    (jd / "paper-edit.md").write_text(
+        f"# Paper edit: IMG_1000.MOV\n\nCheck this.\n\n## {reel}: Is your old policy still enough?\n"
+        "1 shots, about 30 s.\n\n| # | Segment | Kept |\n|---|---|---|\n| 1 | 1  | So you want to find |\n\n"
+        "Script words not found: \"x\"\n\n## 9.9Z: Other\n| 1 | 2 | other reel |\n", encoding="utf-8")
+    job = {"job": name, "source": {"name": "IMG_1000.MOV"},
+           "steps": {"intake": {"status": "done", "at": _at(base), "duration": 40.0},
+                     "log": {"status": "done", "at": _at(base + 60), "spoken_flags": []},
+                     "select": {"status": "done", "at": _at(base + 120), "approved_by": "Nick"}},
+           "reels": {reel: {"title": "Is your old policy still enough?",
+                            "steps": {"assemble": {"status": "done", "at": _at(base + 180), "duration": 30.4}}}}}
+    (jd / "job.json").write_text(json.dumps(job))
+    return D.Job(jd)
+
+
+# ---------- LOOK AT notes ----------
+
+def test_look_at_items_split_and_stop_at_full_stop():
+    items = D.look_at_items(NOTES)
+    assert len(items) == 3
+    assert items[0].startswith('the ending "find a policy')
+    assert "(FLAGGED" in items[0]                         # ; inside brackets doesn't split
+    assert items[2] == "the take never covers the tradeoffs."  # "Without it..." isn't a LOOK AT item
+    assert D.look_at_items("no notes here") == []
+
+
+def test_quotes_inside_brackets_are_not_lines():
+    assert D._top_quotes(D.look_at_items(NOTES)[0]) == ["find a policy such as the Whole Life"]
+
+
+def test_find_phrase_exact_ellipsis_prefix_and_missing():
+    ws = _words(TEXT)
+    hit = D.find_phrase(ws, "find a policy such as the Whole Life")
+    assert (ws[hit["first"]]["text"], ws[hit["last"]]["text"], hit["partial"]) == ("find", "Life", False)
+    hit = D.find_phrase(ws, "as you can see... make the most money")
+    assert ws[hit["first"]]["text"] == "As" and ws[hit["last"]]["text"] == "money" and not hit["partial"]
+    hit = D.find_phrase(ws, "Talk to a financial advisor tomorrow and next week")  # only the start matches
+    assert ws[hit["first"]]["text"] == "Talk" and hit["partial"]
+    assert D.find_phrase(ws, "So you want to find...")["partial"] is True  # trails off: check the exact end
+    assert D.find_phrase(ws, "nothing like this at all") is None
+
+
+def test_look_at_lines_place_in_clip_and_reel(jobs):
+    job = make_job(jobs)
+    edl = json.loads((job.path / "edl.json").read_text())
+    lines = D.look_at_lines(edl["reels"][0]["notes"], json.loads((job.path / "segments.json").read_text()),
+                            json.loads((job.reel_dir("1.3B") / "words.json").read_text()))
+    assert [ln["quote"] for ln in lines] == ["find a policy such as the Whole Life", "as you can see... make the most money", None]
+    first = lines[0]
+    assert first["source"]["seg"] == 1 and (first["source"]["from"], first["source"]["to"]) == (4, 11)
+    assert first["source"]["start"] == pytest.approx(2.0 + 4 * 0.4)
+    assert first["reel"]["start"] == pytest.approx(0.1 + 4 * 0.4)
+    assert lines[2]["source"] is None and lines[2]["note"].startswith("the take never")
+    assert len({ln["id"] for ln in lines}) == 3
+
+
+# ---------- states and cards ----------
+
+def test_batch1_shape_waits_for_nick_on_look_at(jobs):
+    job = make_job(jobs)
+    c = D.card(job, "1.3B", lib={}, preferred={})
+    assert c["current"] == "graphics" and c["status"] == "waiting"
+    assert "decide 3 LOOK AT lines" in c["reason"]
+    assert c["flags"] == 1  # "financial advisor" is in the reel's words
+    states = {s["step"]: s["state"] for s in c["steps"]}
+    assert [states[s] for s in ("intake", "log", "select", "assemble")] == ["done"] * 4
+
+
+def test_decisions_move_card_to_claude(jobs):
+    job = make_job(jobs)
+    ids = [ln["id"] for ln in D.reel_detail(job.name, "1.3B")["look"]]
+    D.save_decisions(job.name, "1.3B", {ids[0]: "keep", ids[1]: "keep", ids[2]: "unsure"})
+    assert D.card(job, "1.3B", {}, {})["status"] == "waiting"  # "not sure" is still open
+    D.save_decisions(job.name, "1.3B", {ids[2]: "keep"})
+    c = D.card(job, "1.3B", {}, {})
+    assert c["status"] == "claude" and "plan.json" in c["prompt"]
+    D.save_decisions(job.name, "1.3B", {ids[0]: "cut"})
+    c = D.card(job, "1.3B", {}, {})
+    assert c["status"] == "claude" and "Apply my decisions.json for IMG_1000 (1.3B)" in c["prompt"]
+
+
+def test_rerun_select_makes_later_steps_out_of_date(jobs):
+    job = make_job(jobs)
+    job.data["steps"]["select"]["at"] = _at(time.time())  # select re-run after the rough cut
+    job.save()
+    states = {s["step"]: s for s in D.step_states(job, "1.3B")}
+    assert states["assemble"]["state"] == "stale" and "paper edit changed" in states["assemble"]["why"]
+    assert D.card(job, "1.3B", {}, {})["current"] == "assemble"
+
+
+def test_edited_edl_makes_select_out_of_date(jobs):
+    job = make_job(jobs)
+    os.utime(job.path / "edl.json", None)  # Claude edited edl.json just now
+    states = {s["step"]: s["state"] for s in D.step_states(job, "1.3B")}
+    assert states["select"] == "stale" and states["assemble"] == "stale"
+
+
+def test_compliance_hold_blocks_finish_qc_deliver(jobs):
+    job = make_job(jobs)
+    acts = {a["step"]: a for a in D.actions(job, "1.3B")}
+    for s in ("finish", "qc", "deliver"):
+        assert not acts[s]["enabled"] and "financial advisor" in acts[s]["why"]
+    assert acts["assemble"]["enabled"] and acts["log"]["enabled"]
+    with pytest.raises(PermissionError, match="HOLD"):
+        D.start_step(job.name, "1.3B", "finish")
+
+
+def test_clean_reel_can_finish_but_not_deliver_before_qc(jobs):
+    job = make_job(jobs, text="So you want to find a policy such as the Whole Life that fits.")
+    acts = {a["step"]: a for a in D.actions(job, "1.3B")}
+    assert acts["finish"]["enabled"]
+    assert not acts["deliver"]["enabled"] and acts["deliver"]["typed"]
+    with pytest.raises(ValueError, match="needs Claude"):
+        D.start_step(job.name, "1.3B", "graphics")
+
+
+def test_deliver_needs_typed_reel_id(jobs, monkeypatch):
+    job = make_job(jobs, text="So you want to find a policy.")
+    rd = job.reel_dir("1.3B")
+    (rd / "caption.txt").write_text("caption")
+    (rd / "qc.json").write_text(json.dumps({"status": "PASS", "hold": [], "warnings": []}))
+    t = time.time()
+    job.data["reels"]["1.3B"]["steps"].update({k: {"status": "done", "at": _at(t + i)} for i, k in
+                                              enumerate(("finish", "qc"))})
+    job.save()
+    os.utime(rd / "caption.txt", (t - 5, t - 5))
+    started = []
+    monkeypatch.setattr(D.RUNNER, "start", lambda *a, **k: started.append(a) or {"id": "x"})
+    with pytest.raises(PermissionError, match="type 1.3B"):
+        D.start_step(job.name, "1.3B", "deliver", typed="")
+    D.start_step(job.name, "1.3B", "deliver", typed="1.3B")
+    assert started[0][1] == ["deliver", job.name, "--reel", "1.3B"]
+
+
+def test_checklist_done_now_next(jobs):
+    make_job(jobs)
+    rows = {r["step"]: r for r in D.checklist(D.all_cards())}
+    assert rows["assemble"]["mark"] == "done" and rows["assemble"]["done"] == 1
+    assert rows["graphics"]["mark"] == "now" and rows["graphics"]["statuses"] == {"waiting": 1}
+    assert rows["finish"]["mark"] == "next" and rows["qc"]["mark"] == "todo"
+
+
+def test_paper_edit_section_for_one_reel():
+    text = ("# Paper edit\n\n## 1.3B: Title\nintro line\n\n| # | Segment | Kept |\n|---|---|---|\n"
+            "| 1 | 1  | kept words |\n\nScript words not found: x\n## 9.9Z: Other\n| 1 | 2 | other |\n")
+    p = D.parse_paper_edit(text, "1.3B")
+    assert p["rows"] == [{"n": 1, "seg": "1", "kept": "kept words"}]
+    assert "intro line" in p["intro"] and p["after"] == ["Script words not found: x"]
+
+
+def test_compare_marks_missing_and_extra_words():
+    c = D.compare("Could your family keep the house", "Could your family stay in the house")
+    assert [w["w"] for w in c["script"] if not w["hit"]] == ["keep"]
+    assert [w["w"] for w in c["said"] if not w["hit"]] == ["stay", "in"]
+
+
+def test_reel_detail_lists_versions_and_flags(jobs):
+    job = make_job(jobs)
+    (job.reel_dir("1.3B") / "1.3B - rough cut.mp4").write_bytes(b"x")
+    (job.path / "work.mp4").write_bytes(b"x")
+    d = D.reel_detail(job.name, "1.3B")
+    assert [v["key"] for v in d["videos"]] == ["work", "rough"]
+    assert d["videos"][1]["url"].startswith(f"/media/{job.name}/reels/1.3B/1.3B%20-%20rough%20cut.mp4")
+    live = d["flags"]["live"][0]
+    assert live["text"] == "financial advisor" and live["reel_t"] is not None and live["source_t"] is not None
+
+
+# ---------- writers ----------
+
+def test_save_notes(jobs):
+    job = make_job(jobs)
+    p = D.save_notes(job.name, "1.3B", "Cut the ending.\r\nKeep the rest.  ")
+    assert p == job.reel_dir("1.3B") / "nick-notes.md"
+    assert p.read_text(encoding="utf-8") == "Cut the ending.\nKeep the rest.\n"
+    with pytest.raises(FileNotFoundError):
+        D.save_notes(job.name, "9.9Z", "x")
+    with pytest.raises(ValueError):
+        D.save_notes("../evil", "1.3B", "x")
+
+
+def test_save_decisions_file_shape_and_validation(jobs):
+    job = make_job(jobs)
+    ids = [ln["id"] for ln in D.reel_detail(job.name, "1.3B")["look"]]
+    D.save_decisions(job.name, "1.3B", {ids[0]: "cut"})
+    D.save_decisions(job.name, "1.3B", {ids[1]: "keep"})  # merges with the earlier choice
+    doc = json.loads((job.reel_dir("1.3B") / "decisions.json").read_text(encoding="utf-8"))
+    assert doc["reel"] == "1.3B" and doc["clip"] == "IMG_1000.MOV" and "from/to" in doc["how_to_apply"]
+    by = {ln["id"]: ln for ln in doc["lines"]}
+    assert by[ids[0]]["decision"] == "cut" and by[ids[0]]["source"]["from"] == 4
+    assert by[ids[1]]["decision"] == "keep" and by[ids[2]]["decision"] is None
+    with pytest.raises(ValueError, match="decision must be"):
+        D.save_decisions(job.name, "1.3B", {ids[0]: "delete"})
+    with pytest.raises(ValueError, match="unknown"):
+        D.save_decisions(job.name, "1.3B", {"nope": "keep"})
+
+
+def test_preferred_take_toggles(jobs):
+    a = make_job(jobs, "2026-12-21_IMG_1000")
+    b = make_job(jobs, "2026-12-21_IMG_1001")
+    D.set_preferred(a.name, "1.3B")
+    assert D.load_preferred()["1.3B"]["job"] == a.name
+    D.set_preferred(b.name, "1.3B")
+    assert D.load_preferred()["1.3B"]["job"] == b.name
+    assert D.card(b, "1.3B")["preferred"] and not D.card(a, "1.3B")["preferred"]
+    D.set_preferred(b.name, "1.3B")
+    assert "1.3B" not in D.load_preferred()
+    assert D.board()["alternates"]["1.3B"] == [f"{a.name}/1.3B", f"{b.name}/1.3B"]
+
+
+# ---------- serving ----------
+
+def test_parse_range():
+    assert D.parse_range(None, 100) is None
+    assert D.parse_range("bytes=0-9", 100) == (0, 9)
+    assert D.parse_range("bytes=90-", 100) == (90, 99)
+    assert D.parse_range("bytes=-10", 100) == (90, 99)
+    assert D.parse_range("bytes=50-500", 100) == (50, 99)
+    assert D.parse_range("bytes=100-", 100) == "bad"
+
+
+def test_resolve_media_stays_inside_the_job(jobs):
+    job = make_job(jobs)
+    (job.path / "work.mp4").write_bytes(b"x")
+    (jobs / "secret.mp4").write_bytes(b"x")
+    assert D.resolve_media(job.name, "work.mp4") == (job.path / "work.mp4").resolve()
+    assert D.resolve_media(job.name, "../secret.mp4") is None
+    assert D.resolve_media("..", "jobs/secret.mp4") is None
+    assert D.resolve_media(job.name, "job.json") is None   # only video and pictures
+
+
+def test_runner_one_command_per_job():
+    r = D.Runner()
+    done = []
+    run = r.start("jobA", ["lint", "hello there"], job="jobA", step="qc", history=done.append)
+    with pytest.raises(D.Busy):
+        r.start("jobA", ["lint", "x"], job="jobA", step="qc")
+    for _ in range(300):
+        if run["done"]:
+            break
+        time.sleep(0.05)
+    assert run["done"] and run["rc"] == 0 and "clean" in run["lines"] and done
+    r.start("jobA", ["lint", "x"], job="jobA", step="qc")  # free again
+
+
+def test_shortcut_text(tmp_path):
+    t = D.shortcut_text(python=r"C:\Py\python.exe", repo=r"C:\repo")
+    assert 'cd /d "C:\\repo"' in t and '"C:\\Py\\python.exe" -m reel dashboard' in t and t.endswith("\r\n")
+    f = D.install_shortcut(tmp_path)
+    assert f.name == "Mike Reel Dashboard.cmd" and f.read_bytes().startswith(b"@echo off")

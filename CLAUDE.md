@@ -8,7 +8,9 @@ make the judgment calls and write them as files.
 ## Start of every session
 1. `python -m reel status`: what exists and each job's next step.
 2. Read `rules/editing-rules.md`. It overrides your own taste.
-3. Do the next step for each job, in the order below. When a step needs Nick, stop and ask.
+3. Read what Nick left in his dashboard (see "Nick's dashboard" below): every `jobs/<job>/reels/<id>/nick-notes.md`
+   and `decisions.json`, and `jobs/preferred-takes.json`. Act on them before anything else for those reels.
+4. Do the next step for each job, in the order below. When a step needs Nick, stop and ask.
 
 If Nick says "edit the inbox": run intake, then log + select for every new job, then stop at the paper edits.
 
@@ -39,9 +41,25 @@ Nick's other approval is watching the reel in `2 For Review`. Nothing is posted 
 - When unsure about a take or a cut, say so in the paper edit instead of guessing silently.
 - One job failing never stops the others: note it in your summary and carry on.
 
+## Nick's dashboard
+Nick runs `python -m reel dashboard` (desktop shortcut "Mike Reel Dashboard") to watch the reels and press the
+code steps himself (log, select, approve, assemble, finish, qc, deliver, intake). It writes only these, all his:
+- `reels/<id>/decisions.json`: Keep / Cut / Not sure for each quoted line in the LOOK AT notes. Each line
+  carries `source.seg`, `source.from`, `source.to` (segment and word numbers from segments.md) and `partial`
+  (the quote trails off: find the sentence end by ear). **cut** = trim it out of edl.json with from/to (split
+  the segment into two entries if the line is in the middle), run select, stop for Nick's approval.
+  **keep** = leave it. **unsure** = leave it and ask him. A cut never changes Mike's words, only which ones stay.
+- `reels/<id>/nick-notes.md`: his notes on the reel. Treat them as review notes (feedback skill).
+- `jobs/preferred-takes.json`: `{"1.3B": {"job": ...}}` = the take he starred for that script. Go on with
+  the starred take; leave the others where they are unless he says to drop them.
+Don't edit those three files. When you rewrite a reel's LOOK AT notes in edl.json, keep the quoted wording of
+lines he has already decided, or his decisions stop matching. Before running a step yourself, check the dashboard
+isn't running one for the same job (`jobs/<job>/dashboard-runs.json`, or ask Nick).
+
 ## Where things live
 - `studio.json`: this PC's settings (the synced Drive "Mike Reels" path, default style). Not in git.
 - `jobs/<date>_<clip>/`: everything for one raw clip. `reels/<id>/` inside it: one reel. Not in git.
+- `reel/dashboard.py` + `reel/dashboard_static/`: Nick's dashboard (standard library only).
 - `library/scripts.json`: the scripts select matches against (copy of the tracker's Scripts tab).
 - `brand/styles/`: looks (`editor` is the approved one). `assets/`: music and sound effects (CC0 only).
 - Reel Tracker (Google Sheet): https://docs.google.com/spreadsheets/d/1Py-55oQ4Uc07EUX4oec5Gri9LHJwMIvh1QhvssdflfU/edit
