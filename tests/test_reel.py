@@ -35,6 +35,14 @@ def test_island_without_words_is_dropped():
     assert len(isl) == 1 and isl[0][0] > 2
 
 
+def test_soft_word_stays_inside_an_island():
+    # "Hey" at 0.6 s is too quiet for the loudness threshold; the transcript still heard it.
+    a = np.concatenate([silence(.5), tone(.3, .0008), silence(.1), tone(1.0, .3), silence(.5)])
+    words = [{"text": "Hey", "start": 0.55, "end": 0.75}, {"text": "guys", "start": 0.95, "end": 1.4}]
+    isl = audio.speech_islands(a, words, min_gap=0.7)
+    assert len(isl) == 1 and isl[0][0] <= 0.55
+
+
 def test_shot_stops_before_reach():
     mask = np.zeros(300, bool)
     mask[int(5.0 * 30):int(6.0 * 30)] = True   # reaching for the phone at 5.0 s

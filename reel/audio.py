@@ -62,5 +62,14 @@ def speech_islands(a: np.ndarray, words, min_gap: float, sr: int = SR, min_len: 
             continue
         if not any(t0 - 0.3 <= w["start"] <= t1 + 0.3 for w in words):
             continue
-        out.append((round(t0, 3), round(t1, 3)))
-    return out
+        out.append((t0, t1))
+    # A soft word ("Hey", "So") can sit below the loudness threshold. Every transcribed word counts as speech
+    # too, so no word ever falls outside an island (and no cut can clip one).
+    spans = sorted(out + [(float(w["start"]), float(w["end"])) for w in words if w["end"] > w["start"]])
+    joined = []
+    for s, e in spans:
+        if joined and s - joined[-1][1] < min_gap:
+            joined[-1][1] = max(joined[-1][1], e)
+        else:
+            joined.append([s, e])
+    return [(round(s, 3), round(e, 3)) for s, e in joined]
