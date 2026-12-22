@@ -33,7 +33,7 @@ Nick's other approval is watching the reel in `2 For Review`. Nothing is posted 
 - **Never edit, move or delete anything in Raw Archive.** Originals are kept forever.
 - **Never change Mike's words.** You choose takes and trims; you never invent, reorder or paraphrase speech.
 - **Compliance HOLD means stop.** If finish or qc reports a flag, don't work around it: tell Nick what was
-  flagged and where. Rules: `rules/compliance.json` (a copy is shared with the email engine; keep both in sync).
+  flagged and where. Rules: `rules/compliance.json`.
 - Text on screen and in captions uses only what Mike says. No prices, rates, dollar amounts, product or
   company names, "guaranteed", or promises.
 - When unsure about a take or a cut, say so in the paper edit instead of guessing silently.

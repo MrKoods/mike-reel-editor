@@ -52,8 +52,8 @@ for every new clip and stops with a paper edit for you. Approve it, and it carri
 
 ## Files
 `reel/` code · `.claude/skills/` the nine skills · `CLAUDE.md` the harness · `brand/styles/` looks ·
-`assets/` CC0 music and sound effects (`ASSETS.md`) · `rules/compliance.json` banned words (a copy also
-lives in mike-lead-engine: keep both in sync) · `rules/editing-rules.md` rules learned from reviews ·
+`assets/` CC0 music and sound effects (`ASSETS.md`) · `rules/compliance.json` banned words (if the email
+engine gets its own copy later, keep both in sync) · `rules/editing-rules.md` rules learned from reviews ·
 `library/scripts.json` scripts to match against · `examples/` approved graphics plan.
 Not in git: `models/`, `jobs/`, `studio.json`.
 

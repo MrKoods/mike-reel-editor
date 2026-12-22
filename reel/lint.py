@@ -1,6 +1,6 @@
 """Compliance check on everything a viewer will read or hear: transcript, on-screen text, caption.
 
-Rules live in rules/compliance.json at the repo root, shared with the email engine.
+Rules live in rules/compliance.json at the repo root.
 Findings are flags for Mike, not auto-fixes: a reel with a flag is held, never silently changed.
 """
 import json
