@@ -402,3 +402,33 @@ def test_card_drags_its_newest_video(jobs):
     assert v["name"] == "IMG_1000 1.3B - final editor.mp4" and v["url"].startswith(f"/media/{job.name}/reels/1.3B/")
     keys = [x["key"] for x in D.reel_detail(job.name, "1.3B")["videos"]]
     assert keys == ["work", "rough", "final-editor"]  # player tabs in the order they're made
+
+
+def test_moving_a_card_is_display_only_and_automation_takes_over(jobs):
+    job = make_job(jobs)
+    key = f"{job.name}/1.3B"
+    before = json.loads((job.path / "job.json").read_text())
+    D.move_card(key, "log")
+    c = next(x for x in D.all_cards() if x["key"] == key)
+    assert c["board_lane"] == "log" and c["moved"] and c["lane"] == "review"   # real stage unchanged
+    assert json.loads((job.path / "job.json").read_text()) == before          # no step touched
+    assert (jobs.parent / "board-positions.json").exists()
+    D.move_card(key, "intake")
+    assert next(x for x in D.all_cards() if x["key"] == key)["board_lane"] == "intake"
+    # the automation moves the reel on (Nick decides its LOOK AT lines): the card follows it again
+    ids = [ln["id"] for ln in D.reel_detail(job.name, "1.3B")["look"]]
+    D.save_decisions(job.name, "1.3B", {i: "keep" for i in ids})
+    c = next(x for x in D.all_cards() if x["key"] == key)
+    assert c["lane"] == "graphics" and c["board_lane"] == "graphics" and not c["moved"]
+
+
+def test_dropping_a_card_back_on_its_real_stage_forgets_the_move(jobs):
+    job = make_job(jobs)
+    key = f"{job.name}/1.3B"
+    D.move_card(key, "finish")
+    D.move_card(key, "review")
+    assert key not in D.load_positions()
+    with pytest.raises(ValueError, match="no column"):
+        D.move_card(key, "posted")
+    with pytest.raises(FileNotFoundError):
+        D.move_card("nope/1.3B", "log")

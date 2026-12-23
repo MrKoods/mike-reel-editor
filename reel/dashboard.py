@@ -8,6 +8,7 @@ them, and writes only:
   Clips/<job>/reels/<id>/nick-notes.md    Nick's notes on a reel
   Clips/<job>/reels/<id>/decisions.json   Keep / Cut / Not sure for each LOOK AT line (the agent applies them)
   preferred-takes.json                    which take of a script Nick prefers (studio folder)
+  board-positions.json                    where Nick dragged cards on the board (studio folder; display only)
   Clips/<job>/dashboard-runs.json         the last commands run from here, with their output
 and runs the normal reel steps (python -m reel log/select/approve/assemble/finish/qc/deliver/intake), one
 at a time per job. It never changes Mike's words, never touches Raw Archive, never posts anything.
@@ -339,6 +340,45 @@ def load_decisions(job, rid):
     return {ln["id"]: ln.get("decision") for ln in d.get("lines", []) if ln.get("id")}
 
 
+def positions_path():
+    return studio_root() / "board-positions.json"
+
+
+def load_positions():
+    return load_json(positions_path(), {}) or {}
+
+
+def place_on_board(cards, positions=None):
+    """Nick's drag-and-drop on the workflow board: board_lane = the column he dropped the card in, as long as the
+    automation hasn't moved the reel on since (from_lane is where it really was at the time). Otherwise the card
+    follows the automation again. Display only: no step runs, nothing in the job changes."""
+    positions = load_positions() if positions is None else positions
+    for c in cards:
+        pos = positions.get(c["key"])
+        moved = bool(pos) and pos.get("from_lane") == c.get("lane") and pos.get("lane") != c.get("lane")
+        c["board_lane"] = pos["lane"] if moved else c.get("lane")
+        c["moved"] = moved
+    return cards
+
+
+def move_card(key, lane):
+    """Remember that Nick dragged a card to a column. Dropping it back on its real stage forgets the move."""
+    lanes = [w["lane"] for w in WORKFLOW]
+    if lane not in lanes:
+        raise ValueError(f"no column {lane!r}")
+    cards = {x["key"]: x for x in all_cards()}
+    c = cards.get(key)
+    if not c:
+        raise FileNotFoundError(f"no card {key}")
+    pos = {k: v for k, v in load_positions().items() if k in cards}  # forget cards that no longer exist
+    if lane == c["lane"]:
+        pos.pop(key, None)
+    else:
+        pos[key] = {"lane": lane, "from_lane": c["lane"], "at": studio.now()}
+    save_json(positions_path(), pos)
+    return pos.get(key)
+
+
 def load_preferred():
     return load_json(preferred_path(), {}) or {}
 
@@ -547,8 +587,9 @@ def all_cards():
                 cards.append({"key": f"{j.name}/{r}", "job": j.name, "reel": r, "clip": clip_name(j), "script": r,
                               "topic": "", "current": "assemble", "status": "failed",
                               "reason": f"dashboard couldn't read this reel: {e}", "steps": [], "stale": [],
-                              "flags": 0, "look": 0, "look_open": 0, "look_cut": 0, "prompt": "", "flag_list": []})
-    return cards
+                              "flags": 0, "look": 0, "look_open": 0, "look_cut": 0, "prompt": "", "flag_list": [],
+                              "lane": "assemble", "video": None})
+    return place_on_board(cards)
 
 
 def checklist(cards):
@@ -694,7 +735,7 @@ def reel_detail(job_name, rid=None):
     if rid and rid not in job.reels():
         raise FileNotFoundError(f"no reel {rid} in {job_name}")
     lib = library()
-    c = card(job, rid, lib)
+    c = place_on_board([card(job, rid, lib)])[0]
     rd = job.reel_dir(rid) if rid else None
     source_words = load_json(job.path / "words_source.json", []) or []
     reel_words = load_json(rd / "words.json", []) if rid else []
@@ -1176,6 +1217,8 @@ class Handler(BaseHTTPRequestHandler):
             if u == "/api/decisions":
                 doc = save_decisions(body.get("job"), body.get("reel"), body.get("decisions") or {})
                 return self._send(200, {"ok": True, "saved": doc["updated"]})
+            if u == "/api/move":
+                return self._send(200, {"ok": True, "position": move_card(body.get("key", ""), body.get("lane"))})
             if u == "/api/preferred":
                 return self._send(200, {"ok": True, "preferred": set_preferred(body.get("job"), body.get("reel"))})
             if u == "/api/run":

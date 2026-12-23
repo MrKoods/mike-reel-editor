@@ -82,6 +82,10 @@ black window open while you use it, close it to stop.
   contact sheet, caption, and Files (with Open folder buttons).
 - **Your review** only saves files: Keep / Cut / Not sure per LOOK AT line (`decisions.json`), notes
   (`nick-notes.md`), Approve paper edit, preferred take. Claude applies them.
+- **Move cards between columns**: drag a card to any stage on the board, backwards or forwards, to organise it.
+  It's display only (saved in `board-positions.json` in the studio folder): no step runs or is undone, the to-do
+  lists and buttons follow the real stage (shown on the card, with ↺ to put it back), and when the automation moves
+  the reel on, the card follows it again.
 - **Drag videos out**: drag a card off the board (its newest video: final, else rough cut, else working copy), or a
   version button / the handle under the player on a reel page, onto the desktop, a folder or an upload window.
 - **All steps**: run or re-run log, select, approve, assemble, finish, qc, deliver, with live output, one at a time

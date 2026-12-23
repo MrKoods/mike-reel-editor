@@ -60,7 +60,8 @@ appears ("Apply my decisions.json for ..."). It writes only these, all his:
 - `reels/<id>/nick-notes.md`: his notes on the reel. Treat them as review notes (feedback skill).
 - `preferred-takes.json` (studio folder): `{"1.3B": {"job": ...}}` = the take he starred for that script. Go on with
   the starred take; leave the others where they are unless he says to drop them.
-Don't edit those three files. When you rewrite a reel's LOOK AT notes in edl.json, keep the quoted wording of
+`board-positions.json` (studio folder) is only where Nick dragged cards on the board: it never changes a reel's
+real stage, so ignore it when deciding what to do. Don't edit any of these files. When you rewrite a reel's LOOK AT notes in edl.json, keep the quoted wording of
 lines he has already decided, or his decisions stop matching. Before running a step yourself, check the dashboard
 isn't running one for the same job (`Clips/<job>/dashboard-runs.json`, or ask Nick).
 

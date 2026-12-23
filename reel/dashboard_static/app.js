@@ -5,7 +5,8 @@
 const STATUS = { waiting: "Waiting for you", hold: "HOLD", failed: "Failed", claude: "Needs Claude", ready: "Ready to run" };
 const WHO_ICON = { you: "✋", claude: "🤖", code: "▶" };
 const DEC = [["keep", "Keep"], ["cut", "Cut"], ["unsure", "Not sure"]];
-let BOARD = null, REEL = null, boardTimer = null;
+let BOARD = null, REEL = null, boardTimer = null, DRAGGING = false;
+const CARD_TYPE = "application/x-reel-card";
 
 // ---------- helpers ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -69,7 +70,7 @@ function route() {
   if (m) return showReel(m[1], m[2] || "");
   if (h === "/guide") return showGuide();
   showBoard();
-  boardTimer = setInterval(() => { if ($("#modal").classList.contains("hidden")) showBoard(true); }, 10000);
+  boardTimer = setInterval(() => { if (!DRAGGING && $("#modal").classList.contains("hidden")) showBoard(true); }, 10000);
 }
 
 async function ensureBoard() {
@@ -132,7 +133,7 @@ async function showBoard(quiet) {
   renderTop(b);
   const wf = b.workflow;
   const order = wf.map(w => w.lane);
-  const byLane = k => b.cards.filter(c => c.lane === k);
+  const byLane = k => b.cards.filter(c => (c.board_lane || c.lane) === k);  // where Nick put it, else its real stage
 
   // what Nick does: his checkpoints, deliver confirms, HOLDs and failures, in workflow order
   const mine = b.cards.filter(c => c.status === "waiting" || c.status === "hold" || c.status === "failed" || c.lane === "deliver")
@@ -195,7 +196,7 @@ async function showBoard(quiet) {
   // the workflow board: every lane, empty ones folded
   const cols = wf.map(L => {
     const cs = byLane(L.lane);
-    if (!cs.length) return `<div class="lane folded who-b-${L.who}" title="${esc(L.name + ": " + L.does)}">
+    if (!cs.length) return `<div class="lane folded who-b-${L.who}" data-lane="${esc(L.lane)}" title="${esc(L.name + ": " + L.does)}">
       <div class="lh"><span class="ln">${esc(L.n)}</span><span class="vt">${esc(L.name)}</span><span class="cnt">0</span></div></div>`;
     const groups = {};
     cs.forEach(c => (groups[c.script || c.key] = groups[c.script || c.key] || []).push(c));
@@ -205,7 +206,7 @@ async function showBoard(quiet) {
       return `<div class="group"><div class="gh"><b>${esc(sid)}</b> · ${esc(list[0].topic)} · ${total || list.length} takes · ★ = preferred</div>
         ${list.map(cardHtml).join("")}</div>`;
     }).join("");
-    return `<div class="lane who-b-${L.who}"><div class="lh"><span class="ln">${esc(L.n)}</span><b>${esc(L.name)}</b>
+    return `<div class="lane who-b-${L.who}" data-lane="${esc(L.lane)}"><div class="lh"><span class="ln">${esc(L.n)}</span><b>${esc(L.name)}</b>
       <span class="cnt">${cs.length}</span></div>${whoTag(L.who, b.who)}<div class="does">${esc(L.does)}</div>${body}</div>`;
   }).join("");
   const gridCols = wf.map(L => (byLane(L.lane).length ? "minmax(210px, 1fr)" : "42px")).join(" ");
@@ -214,19 +215,70 @@ async function showBoard(quiet) {
     <div class="section-h"><h2>Where the batch is</h2><span class="muted">the 9 steps · ✅ done · ▶ now · ⏭ next</span></div>
     <div class="check">${check}</div>
     <div class="section-h"><h2>Workflow board</h2><span class="muted">left to right: ${WHO_ICON.code} button steps ·
-      ${WHO_ICON.claude} Claude · ${WHO_ICON.you} your checkpoints. Click a card to open the reel; drag a card onto your
-      desktop, a folder or an upload window to copy its newest video. <a href="#/guide">How it works</a></span></div>
+      ${WHO_ICON.claude} Claude · ${WHO_ICON.you} your checkpoints. Click a card to open it. Drag a card to any column to
+      organise the board (the automation still runs as normal: the card follows it again when its real stage changes);
+      drag it out to your desktop, a folder or an upload window to copy its video. <a href="#/guide">How it works</a></span></div>
     <div class="board" style="grid-template-columns:${gridCols}">${cols}</div>`;
   if ($("#copy-all")) $("#copy-all").onclick = () => copy(allPrompts);
   document.querySelectorAll(".card").forEach(el => {
-    el.onclick = e => { if (!e.target.closest(".star")) location.hash = el.dataset.href; };
-    dragVideo(el, el.dataset.vurl, el.dataset.vname || "");
+    el.onclick = e => { if (!e.target.closest(".star, .back")) location.hash = el.dataset.href; };
+    el.setAttribute("draggable", "true");
+    el.addEventListener("dragstart", e => {
+      DRAGGING = true;
+      e.dataTransfer.effectAllowed = "copyMove";
+      e.dataTransfer.setData(CARD_TYPE, el.dataset.key);           // dropped on a column: move it there
+      if (el.dataset.vurl) {                                        // dropped outside the browser: copy the video
+        const abs = location.origin + el.dataset.vurl;
+        e.dataTransfer.setData("DownloadURL", `video/mp4:${(el.dataset.vname || "video.mp4").replace(/:/g, "-")}:${abs}`);
+        e.dataTransfer.setData("text/uri-list", abs);
+      }
+      el.classList.add("dragging");
+      document.body.classList.add("card-dragging");
+    });
+    el.addEventListener("dragend", () => {
+      DRAGGING = false;
+      el.classList.remove("dragging");
+      document.body.classList.remove("card-dragging");
+      document.querySelectorAll(".lane.drop-ok").forEach(x => x.classList.remove("drop-ok"));
+    });
+  });
+  document.querySelectorAll(".lane[data-lane]").forEach(col => {
+    col.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes(CARD_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      col.classList.add("drop-ok");
+    });
+    col.addEventListener("dragleave", e => { if (!col.contains(e.relatedTarget)) col.classList.remove("drop-ok"); });
+    col.addEventListener("drop", e => {
+      const key = e.dataTransfer.getData(CARD_TYPE);
+      if (!key) return;
+      e.preventDefault();
+      col.classList.remove("drop-ok");
+      DRAGGING = false;
+      moveCard(key, col.dataset.lane);
+    });
+  });
+  document.querySelectorAll(".card .back").forEach(el => el.onclick = e => {
+    e.stopPropagation();
+    moveCard(el.dataset.key, el.dataset.lane);
   });
   document.querySelectorAll(".card .star").forEach(el => el.onclick = async e => {
     e.stopPropagation();
     try { await api("/api/preferred", { job: el.dataset.job, reel: el.dataset.reel }); showBoard(true); }
     catch (err) { toast(err.message, true); }
   });
+}
+
+async function moveCard(key, toLane) {
+  const c = BOARD && BOARD.cards.find(x => x.key === key);
+  if (c && (c.board_lane || c.lane) === toLane) return;
+  try {
+    await api("/api/move", { key, lane: toLane });
+    const L = lane(BOARD.workflow, toLane);
+    toast(c && toLane === c.lane ? `Back on its real stage: ${L.name}` : `Moved to ${L.name}. The automation is unchanged.`);
+    showBoard(true);
+  } catch (e) { toast(e.message, true); }
 }
 
 function cardHtml(c) {
@@ -238,12 +290,17 @@ function cardHtml(c) {
   if (c.notes) badges.push(`<span class="pill b-stale">✎ notes</span>`);
   const star = c.reel ? `<button class="star ${c.preferred ? "on" : ""}" title="Preferred take" data-job="${esc(c.job)}" data-reel="${esc(c.reel)}">★</button>` : "";
   const v = c.video;
-  return `<div class="card" data-href="${reelHref(c)}" ${v ? `data-vurl="${esc(v.url)}" data-vname="${esc(v.name)}" title="Click to open · drag to copy the ${esc(v.label.toLowerCase())}"` : ""}>
+  if (c.moved && BOARD) {
+    const real = lane(BOARD.workflow, c.lane);
+    badges.unshift(`<span class="pill b-moved" title="You put this card here. Its real stage is ${esc(real.name)}; it follows the automation again when that changes.">↔ moved · real stage: ${esc(real.name)}</span>
+      <button class="back" data-key="${esc(c.key)}" data-lane="${esc(c.lane)}" title="Put it back on its real stage">↺</button>`);
+  }
+  return `<div class="card ${c.moved ? "moved" : ""}" data-key="${esc(c.key)}" data-href="${reelHref(c)}" ${v ? `data-vurl="${esc(v.url)}" data-vname="${esc(v.name)}" title="Click to open · drag to copy the ${esc(v.label.toLowerCase())}"` : ""}>
     <div class="row1"><span class="clip">${esc(c.clip)}</span>${star}</div>
     <div class="topic">${c.script ? `<b>${esc(c.script)}</b> · ` : ""}${esc(c.topic || "no script yet")}</div>
     <div class="badges"><span class="pill s-${c.status}">${STATUS[c.status] || esc(c.status)}</span>${badges.join("")}</div>
     <div class="why">${esc(c.reason)}</div>
-    ${v ? `<div class="drag-hint">⠿ drag: ${esc(v.label.toLowerCase())}</div>` : ""}</div>`;
+    ${v ? `<div class="drag-hint">⠿ drag to a column to move · out of the browser to copy the ${esc(v.label.toLowerCase())}</div>` : ""}</div>`;
 }
 
 // ---------- how it works ----------
@@ -359,6 +416,8 @@ async function showReel(job, reel, keepVideo) {
       <h1>${esc(d.clip)}${d.reel ? " · " + esc(d.reel) : ""} <span class="muted" style="font-weight:400">${esc(d.title || (d.script || {}).topic || "")}</span></h1>
       <span class="pill s-${c.status}">${STATUS[c.status]}</span>${star}${nav}</div>
     <div class="path">${path}</div>
+    ${c.moved ? `<div class="moved-note">↔ On the board you moved this card to <b>${esc(lane(wf, c.board_lane).name)}</b>. Its real stage is
+      <b>${esc(L.name)}</b> (below); the steps follow that. <button class="btn" id="put-back">↺ Put it back on the board</button></div>` : ""}
     <section class="donow who-b-${L.who}"><div class="eyebrow">What to do now · ${esc(L.name)} · ${whoTag(L.who, d.who)}</div>${doNow}</section>
     <details class="actions" ${staleNote || blocked.length ? "open" : ""}><summary><b>All steps</b> <span class="muted">run or re-run any step · each asks before it runs · one at a time per clip</span></summary>
       <div class="track">${stepTrack}</div><div class="btns">${btns}</div>${blocked.map(x => `<div class="blocked">⛔ ${esc(x)}</div>`).join("")}${staleNote}
@@ -381,6 +440,10 @@ async function showReel(job, reel, keepVideo) {
   if ($("#go-paper")) $("#go-paper").onclick = () => { curTab = "paper"; renderTab(); $("#tabs").scrollIntoView({ behavior: "smooth" }); };
   if ($("#open-review")) $("#open-review").onclick = () => openFolder("review", d.job, d.reel);
   if ($("#copy")) $("#copy").onclick = () => copy(c.prompt);
+  if ($("#put-back")) $("#put-back").onclick = async () => {
+    try { await api("/api/move", { key: c.key, lane: c.lane }); BOARD = null; showReel(d.job, d.reel || "", true); }
+    catch (e) { toast(e.message, true); }
+  };
   if ($("#pref")) $("#pref").onclick = async () => {
     try { await api("/api/preferred", { job: d.job, reel: d.reel }); BOARD = null; showReel(d.job, d.reel, true); } catch (e) { toast(e.message, true); }
   };

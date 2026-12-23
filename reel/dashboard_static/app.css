@@ -118,8 +118,32 @@ code.prompt { display: block; white-space: pre-wrap; background: var(--purple-bg
 .card .clip { font-weight: 700; }
 .card .topic { font-size: 12px; color: var(--muted); margin: 1px 0 6px; }
 .card .why { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.b-moved { background: rgba(94, 200, 214, .14); color: #6fd0dc; }
+.card.moved { border-style: dashed; border-color: rgba(111, 208, 220, .45); }
+.back { background: var(--card-2); border: 1px solid var(--line-2); border-radius: 20px; color: var(--ink-2); font-size: 12px;
+  padding: 0 7px; line-height: 18px; }
+.back:hover { color: var(--ink); border-color: #6fd0dc; }
+.moved-note { background: rgba(94, 200, 214, .1); border: 1px dashed rgba(111, 208, 220, .45); border-radius: 10px;
+  padding: 7px 12px; margin: -2px 0 12px; color: var(--ink-2); }
+.moved-note b { color: var(--ink); }
+/* while a card is dragged every column is a drop target */
+body.card-dragging .lane { outline: 1px dashed var(--line-2); outline-offset: -1px; }
+body.card-dragging .lane.folded { opacity: 1; }
+.lane.drop-ok { outline: 2px solid #6fd0dc !important; background: rgba(94, 200, 214, .08); }
 .drag-hint { font-size: 11px; color: var(--muted); margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--line); opacity: .7; }
-.card:hover .drag-hint { opacity: 1; color: var(--ink-2); }
+.card:hover .b-moved { background: rgba(94, 200, 214, .14); color: #6fd0dc; }
+.card.moved { border-style: dashed; border-color: rgba(111, 208, 220, .45); }
+.back { background: var(--card-2); border: 1px solid var(--line-2); border-radius: 20px; color: var(--ink-2); font-size: 12px;
+  padding: 0 7px; line-height: 18px; }
+.back:hover { color: var(--ink); border-color: #6fd0dc; }
+.moved-note { background: rgba(94, 200, 214, .1); border: 1px dashed rgba(111, 208, 220, .45); border-radius: 10px;
+  padding: 7px 12px; margin: -2px 0 12px; color: var(--ink-2); }
+.moved-note b { color: var(--ink); }
+/* while a card is dragged every column is a drop target */
+body.card-dragging .lane { outline: 1px dashed var(--line-2); outline-offset: -1px; }
+body.card-dragging .lane.folded { opacity: 1; }
+.lane.drop-ok { outline: 2px solid #6fd0dc !important; background: rgba(94, 200, 214, .08); }
+.drag-hint { opacity: 1; color: var(--ink-2); }
 .star { background: none; border: 0; font-size: 17px; color: #4a5470; padding: 0 2px; line-height: 1; }
 .star:hover { color: #8a7a3a; }
 .star.on { color: #f2c14e; }
