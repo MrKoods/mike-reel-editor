@@ -1,7 +1,7 @@
 """Step 8, deliver: put a passed reel where Nick reviews it, and record the tracker change.
 
 Copies the final video, caption.txt and contact sheet to Drive "2 For Review/<id> - <title>/" and
-appends a row to jobs/tracker-updates.csv, which the agent then applies to the Reel Tracker with its Google
+appends a row to tracker-updates.csv in the studio folder, which the agent then applies to the Reel Tracker with its Google
 Sheets tool (see .claude/skills/deliver/SKILL.md).
 """
 import csv
@@ -10,10 +10,10 @@ import shutil
 import time
 from pathlib import Path
 
-from .config import JOBS
-from .studio import Job, drive, load_json
+from .config import STUDIO
+from .studio import Job, drive, here, load_json
 
-TRACKER_LOG = JOBS / "tracker-updates.csv"
+TRACKER_LOG = STUDIO / "tracker-updates.csv"
 
 
 def safe_name(s):
@@ -44,11 +44,12 @@ def run(job: Job, reel_id, style_name, force=False, dest_root=None):
     title = job.data.get("reels", {}).get(reel_id, {}).get("title", "")
     folder = (Path(dest_root) if dest_root else drive("review")) / safe_name(f"{reel_id} - {title}" if title else reel_id)
     folder.mkdir(parents=True, exist_ok=True)
-    final = Path(qc["file"])
+    final = here(qc["file"], rd)
     shutil.copyfile(final, folder / safe_name(f"{reel_id} - {title}.mp4" if title else f"{reel_id}.mp4"))
     shutil.copyfile(cap, folder / "caption.txt")
-    if qc.get("contact_sheet") and Path(qc["contact_sheet"]).exists():
-        shutil.copyfile(qc["contact_sheet"], folder / "contact sheet.jpg")
+    sheet = here(qc.get("contact_sheet"), rd)
+    if sheet and sheet.exists():
+        shutil.copyfile(sheet, folder / "contact sheet.jpg")
     summary = [f"{reel_id} - {title}", f"Style: {style_name}", f"Length: {qc['duration']} s, loudness {qc['loudness_lufs']} LUFS",
                f"QC: {qc['status']}"] + [f"warning: {w}" for w in qc["warnings"]] + [f"HOLD: {h}" for h in qc["hold"]]
     (folder / "qc.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")

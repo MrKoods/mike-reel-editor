@@ -50,34 +50,49 @@ Open the repo in VS Code, start Claude Code, and say **"edit the inbox"**. It ru
 for every new clip and stops with a paper edit for you. Approve it, and it carries on to delivery.
 `python -m reel status` shows where every clip is.
 
+## Folders on Nick's PC
+```
+Documents\Mike Reels Studio\        the work (not in git) - everything you open
+  Open Dashboard.cmd                 starts the dashboard (Desktop shortcut "Mike Reels Dashboard" points here)
+  START HERE.txt                     the workflow and this map, in plain words
+  Clips\2026-12-21_IMG_2790\         one folder per raw clip: working copy, transcript, paper edit
+    reels\1.3B\                      one folder per reel: rough cut, final render, caption, QC,
+                                     nick-notes.md + decisions.json (written by the dashboard)
+  preferred-takes.json, tracker-updates.csv
+Documents\Git\mike-reel-editor\    this repo: the code (GitHub). Open it in VS Code to talk to Claude Code.
+G:\My Drive\...\Mike Reels\         the hand-offs: 1 Inbox -> 2 For Review -> 3 Approved -> 4 Posted, Raw Archive
+```
+`python -m reel setup --studio-only [--studio DIR]` makes the studio folder (moving an old `jobs/` into it),
+writes the launcher and START HERE.txt, puts the shortcut on the Desktop, and lets Claude Code work there.
+
 ## Dashboard (no terminal needed)
-Double-click **Mike Reel Dashboard** on the Desktop (or `Mike Reel Dashboard.cmd` in this folder). It opens
-<http://127.0.0.1:8765> in the browser; leave its black window open while you use it, close it to stop.
-To put the shortcut on the Desktop again: `python -m reel dashboard --install-shortcut`.
+Double-click **Mike Reels Dashboard** on the Desktop. It opens <http://127.0.0.1:8765> in the browser; leave its
+black window open while you use it, close it to stop.
 
-- **Board**: every reel as a card in the column of the step it's at (1 Intake ... 9 Feedback), takes of the same
-  script grouped together (star the one you prefer), with its status (ready to run, waiting for you, needs Claude,
-  HOLD, failed), compliance flags, LOOK AT notes and steps that are out of date. Top bar: new clips in
-  "1 Inbox", what's waiting for you, `reel doctor`, and a done / now / next checklist for the batch.
-- **Reel page** (click a card): working copy, rough cut and final render side by side with the transcript (click a
-  word to jump; the word being spoken lights up), the LOOK AT lines (click to hear each one), compliance flags with
-  their times, the paper edit, the script next to what Mike said, QC results, contact sheet and post caption.
-- **Your review**: Keep / Cut / Not sure for each LOOK AT line (`reels/<id>/decisions.json`), notes
-  (`reels/<id>/nick-notes.md`), Approve paper edit, Mark as preferred take. These only save files; Claude applies
-  them at the start of its next session.
-- **Steps**: buttons run log, select, approve, assemble, finish, qc and deliver (each asks first; deliver asks you
-  to type the reel id) with live output, one at a time per clip. A compliance HOLD disables finish, qc and deliver
-  and says why. Steps that need judgment (choosing takes, the graphics plan, the caption) show "needs Claude" with
-  a line to copy into Claude Code.
+- **Home**: "Your next step" (what to do and a button to start), then three to-do lists: **You** (your checkpoints,
+  HOLDs, failures, deliveries, each with how to do it), **Claude** (the prompts to paste into Claude Code, all in one
+  copy) and **Buttons ready** (code steps waiting for a press). Below: where the batch is in the 9 steps
+  (done / now / next), and the **workflow board**: the 9 steps plus your three checkpoints (approve paper edit,
+  review rough cut, watch in For Review) left to right, empty stages folded, takes of one script grouped with a
+  star for the one you prefer. **How it works** explains every stage, the folders and the words used.
+- **Reel page** (click a card): where the reel is on the workflow path, a **What to do now** box (the steps for
+  this stage with progress, the one button or prompt that moves it on), previous / next reel in the same stage,
+  then the videos (working copy, rough cut, final) with a clickable transcript (the word being spoken lights up),
+  LOOK AT lines (click to hear each), compliance flags with times, paper edit, script vs what Mike said, QC,
+  contact sheet, caption, and Files (with Open folder buttons).
+- **Your review** only saves files: Keep / Cut / Not sure per LOOK AT line (`decisions.json`), notes
+  (`nick-notes.md`), Approve paper edit, preferred take. Claude applies them.
+- **All steps**: run or re-run log, select, approve, assemble, finish, qc, deliver, with live output, one at a time
+  per clip; each asks first, deliver asks you to type the reel id, a compliance HOLD locks finish/qc/deliver.
 
-It only reads the job files, serves videos to your own PC (localhost), and never edits Raw Archive or posts anything.
+It only reads the job files, shows videos to your own PC (localhost), and never edits Raw Archive or posts anything.
 
 ## Files
 `reel/` code (`reel/dashboard.py` + `reel/dashboard_static/` the dashboard) · `.claude/skills/` the nine skills · `CLAUDE.md` the harness · `brand/styles/` looks ·
 `assets/` CC0 music and sound effects (`ASSETS.md`) · `rules/compliance.json` banned words (if the email
 engine gets its own copy later, keep both in sync) · `rules/editing-rules.md` rules learned from reviews ·
 `library/scripts.json` scripts to match against · `examples/` approved graphics plan.
-Not in git: `models/`, `jobs/`, `studio.json`.
+Not in git: `models/`, `studio.json`, and the studio folder (outside the repo).
 
 ## Tests
 `python -m pytest -q`

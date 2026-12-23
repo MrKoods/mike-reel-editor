@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import lint, media, mix
 from .config import OUT_H, OUT_W
-from .studio import Job, load_json, save_json
+from .studio import Job, here, load_json, save_json
 
 
 def _detect(path, filt, key):
@@ -69,9 +69,10 @@ def run(job: Job, reel_id, style_name):
     if not rep:
         raise FileNotFoundError(f"no finished {style_name} reel for {reel_id}: run finish first")
     cap = rd / "caption.txt"
-    res = check_file(Path(rep["file"]), rep.get("compliance_flags", []), rep.get("warnings", []),
+    final = here(rep["file"], rd)
+    res = check_file(final, rep.get("compliance_flags", []), rep.get("warnings", []),
                      cap.read_text(encoding="utf-8") if cap.exists() else None)
-    sheet = contact_sheet(rep["file"], rd / f"{reel_id} - contact sheet.jpg")
+    sheet = contact_sheet(final, rd / f"{reel_id} - contact sheet.jpg")
     res["contact_sheet"] = str(sheet)
     save_json(rd / "qc.json", res)
     job.mark("qc", "done" if res["status"] == "PASS" else "hold", reel=reel_id, hold=res["hold"],

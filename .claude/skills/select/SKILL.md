@@ -4,7 +4,7 @@ description: Step 3 of Mike's reel editing. Decide which script each clip is and
 ---
 # Select (the hardest step: be careful and honest)
 
-You are a picture editor choosing takes. Inputs: `jobs/JOB/segments.md`, `library/scripts.json`,
+You are a picture editor choosing takes. Inputs: `Clips/JOB/segments.md`, `library/scripts.json`,
 `rules/editing-rules.md`, and the Reel Tracker's notes if Nick gives them.
 
 ## 1. Which script(s) is this clip?
@@ -24,7 +24,7 @@ Go through the script in order. For each line, find every segment (or part of on
 - Never reorder lines away from the script, never keep words that aren't in the script unless they're
   clearly better and add nothing risky (say so in notes).
 
-## 3. Write `jobs/JOB/edl.json`
+## 3. Write `Clips/JOB/edl.json`
 ```json
 {
   "reels": [

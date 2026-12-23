@@ -4,7 +4,7 @@ description: Step 7 of Mike's reel editing. Write the post caption, then run the
 ---
 # QC
 
-## 1. Write the post caption: `jobs/JOB/reels/<id>/caption.txt`
+## 1. Write the post caption: `Clips/JOB/reels/<id>/caption.txt`
 1. First line under 12 words: the hook as a question or short claim Mike makes in the video. Nothing he
    doesn't say.
 2. Two or three short lines with one useful point from the video, in plain words.

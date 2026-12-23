@@ -3,11 +3,12 @@
   python -m reel dashboard                      serve on http://127.0.0.1:8765 and open the browser
   python -m reel dashboard --install-shortcut   put "Mike Reel Dashboard.cmd" on the Desktop
 
-An organiser and viewer, not an editor. It reads jobs/*/job.json and the files beside it, and writes only:
-  reels/<id>/nick-notes.md      Nick's notes on a reel
-  reels/<id>/decisions.json     Keep / Cut / Not sure for each LOOK AT line (the agent applies them)
-  jobs/preferred-takes.json     which take of a script Nick prefers
-  jobs/<job>/dashboard-runs.json  the last commands run from here, with their output
+An organiser and viewer, not an editor. It reads the studio folder's Clips/*/job.json and the files beside
+them, and writes only:
+  Clips/<job>/reels/<id>/nick-notes.md    Nick's notes on a reel
+  Clips/<job>/reels/<id>/decisions.json   Keep / Cut / Not sure for each LOOK AT line (the agent applies them)
+  preferred-takes.json                    which take of a script Nick prefers (studio folder)
+  Clips/<job>/dashboard-runs.json         the last commands run from here, with their output
 and runs the normal reel steps (python -m reel log/select/approve/assemble/finish/qc/deliver/intake), one
 at a time per job. It never changes Mike's words, never touches Raw Archive, never posts anything.
 Python standard library only.
@@ -15,6 +16,7 @@ Python standard library only.
 import hashlib
 import json
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -27,7 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import studio
-from .config import LIBRARY, ROOT
+from .config import LIBRARY, ROOT, SETTINGS
 from .studio import CLIP_STEPS, REEL_STEPS, Job, load_json, save_json
 
 PORT = 8765
@@ -47,6 +49,64 @@ TOL = 1.0  # seconds of slack when comparing step times and file times
 def jobs_root():
     return Path(studio.JOBS)
 
+
+def studio_root():
+    return Path(studio.STUDIO)
+
+
+# The workflow, left to right: the 9 steps plus Nick's three checkpoints. Used by the board, the guide page
+# and START HERE.txt, so they always say the same thing.
+WORKFLOW = [
+    {"lane": "intake", "n": "1", "name": "Intake", "who": "code",
+     "does": "New clips in Drive \"1 Inbox\" become clip folders with a working copy; the original goes to Raw Archive.",
+     "you": "Drop the clips in Drive \"1 Inbox\". Press Run intake (Inbox button, top bar), or tell Claude \"edit the inbox\"."},
+    {"lane": "log", "n": "2", "name": "Log", "who": "code",
+     "does": "Transcript with word times, split into segments; finds Mike's face.",
+     "you": "Press Run log (a few minutes per clip)."},
+    {"lane": "select", "n": "3", "name": "Select", "who": "claude",
+     "does": "Claude matches the clip to a script, picks the takes and writes the paper edit.",
+     "you": "Copy the prompt into Claude Code."},
+    {"lane": "approve", "n": "\u270b", "name": "Approve paper edit", "who": "you",
+     "does": "You check which takes and lines Claude kept.",
+     "you": "Read the Paper edit tab (and play the working copy if you like). Fine: press Approve paper edit. "
+            "Not fine: write what to change in My notes and copy the prompt for Claude."},
+    {"lane": "assemble", "n": "4", "name": "Assemble", "who": "code",
+     "does": "Rough cut: cuts, swipes, colour, cleaned voice. No graphics yet.",
+     "you": "Press Run assemble (a minute or two)."},
+    {"lane": "review", "n": "\u270b", "name": "Review rough cut", "who": "you",
+     "does": "You watch the rough cut and decide every LOOK AT line Claude flagged.",
+     "you": "Play the rough cut. Click each LOOK AT line to hear it and choose Keep, Cut or Not sure. "
+            "Add notes if anything else bugs you. Then copy the prompt for Claude."},
+    {"lane": "graphics", "n": "5", "name": "Graphics", "who": "claude",
+     "does": "Claude plans the hook label and pop-up chips (plan.json).",
+     "you": "Copy the prompt into Claude Code."},
+    {"lane": "finish", "n": "6", "name": "Finish", "who": "code",
+     "does": "Final render: captions, graphics, music, sound effects, loudness.",
+     "you": "Press Run finish (several minutes). It's blocked while there's a compliance HOLD."},
+    {"lane": "qc", "n": "7", "name": "QC", "who": "claude",
+     "does": "Claude writes the post caption; then the checks look at compliance, loudness, size and black frames.",
+     "you": "Copy the prompt for the caption, then press Run qc."},
+    {"lane": "deliver", "n": "8", "name": "Deliver", "who": "you",
+     "does": "The reel, caption and contact sheet go to Drive \"2 For Review\".",
+     "you": "Press Deliver and type the reel id to confirm."},
+    {"lane": "watch", "n": "\u270b", "name": "Watch in For Review", "who": "you",
+     "does": "You watch the finished reel in Drive \"2 For Review\".",
+     "you": "Open its folder and watch it. Happy: move the folder to \"3 Approved\" (Mike posts from there). "
+            "Not happy: write notes here and copy the prompt for Claude."},
+    {"lane": "feedback", "n": "9", "name": "Feedback", "who": "claude",
+     "does": "Claude fixes the reel from your notes and turns them into rules for next time.",
+     "you": "Copy the prompt into Claude Code."},
+]
+WHO = {"code": "Button", "claude": "Claude", "you": "You"}
+GLOSSARY = [
+    ("Paper edit", "The list of takes and lines Claude kept from a clip, before anything is cut. You approve it."),
+    ("LOOK AT line", "A line Claude kept but wants you to judge: risky words, a recommendation, talk to the person "
+                     "filming. You choose Keep, Cut or Not sure."),
+    ("HOLD", "A compliance stop: a banned word or claim (rules/compliance.json) is in what Mike says, on screen or "
+             "in the caption. Finish, qc and deliver stay locked until the line is cut or Nick decides."),
+    ("Out of date", "A step that ran before something it depends on changed. Run it again."),
+    ("Take", "One recording of a script. Several takes of one script are grouped; star the one you prefer."),
+]
 
 # =====================================================================================
 # readers
@@ -271,7 +331,7 @@ def decisions_path(job, rid):
 
 
 def preferred_path():
-    return jobs_root() / "preferred-takes.json"
+    return studio_root() / "preferred-takes.json"
 
 
 def load_decisions(job, rid):
@@ -445,8 +505,19 @@ def card(job, rid=None, lib=None, preferred=None):
         else:
             status, reason = "waiting", "watch it in Drive 2 For Review"
 
+    lane = current
+    if current == "select" and status == "waiting":
+        lane = "approve"
+    elif current == "graphics" and (open_lines or cuts_pending):
+        lane = "review"
+    elif current == "deliver" and status == "ready":
+        lane = "deliver"
+    elif current == "feedback" and status == "waiting":
+        lane = "watch"
+
     pref = preferred.get(rid) if rid else None
     return {
+        "lane": lane,
         "key": f"{job.name}/{rid}" if rid else job.name,
         "job": job.name, "reel": rid, "clip": clip,
         "script": rid, "topic": (script or {}).get("topic") or reel_info.get("title", ""),
@@ -545,6 +616,7 @@ def board():
         if c["reel"]:
             groups.setdefault(c["reel"], []).append(c["key"])
     return {"cards": cards, "steps": [{"step": s, "label": STEP_LABELS[s], "n": i + 1} for i, s in enumerate(STEPS)],
+            "workflow": WORKFLOW, "who": WHO, "glossary": GLOSSARY, "paths": paths(),
             "checklist": checklist(cards), "waiting": waiting,
             "alternates": {k: v for k, v in groups.items() if len(v) > 1},
             "inbox": cached("inbox", inbox_status, 30), "doctor": cached("doctor", doctor_status, 600),
@@ -667,9 +739,78 @@ def reel_detail(job_name, rid=None):
         "nick_notes": read_text(notes_path(job, rid)) if rid else "",
         "alternates": alternates, "actions": actions(job, rid, c),
         "runs": last_runs(job)[-8:], "running": RUNNER.active_for(job.name),
+        "files": key_files(job, rid), "workflow": WORKFLOW, "who": WHO,
+        "review_folder": _entry(job, "deliver", rid).get("folder") if rid else None,
         "layout_notes": job.data.get("steps", {}).get("log", {}).get("layout_notes", []),
         "intake_notes": job.data.get("steps", {}).get("intake", {}).get("notes", []),
     }
+
+
+def paths():
+    s = load_json(SETTINGS, {}) or {}
+    return {"studio": str(studio_root()), "clips": str(jobs_root()), "code": str(ROOT),
+            "drive": s.get("drive_root", ""), "preferred": str(preferred_path())}
+
+
+FILES = [  # (where, name pattern, what it is), in the order Nick would look for them
+    ("clip", "work.mp4", "Working copy of the whole clip"),
+    ("clip", "paper-edit.md", "Paper edit: the takes Claude kept"),
+    ("clip", "transcript.txt", "Transcript of the whole clip"),
+    ("clip", "segments.md", "Transcript split into segments, with word numbers"),
+    ("clip", "edl.json", "Claude's take choices (it edits this)"),
+    ("reel", "{rid} - rough cut.mp4", "Rough cut"),
+    ("reel", "{rid} - *.mp4", "Final render"),
+    ("reel", "nick-notes.md", "Your notes"),
+    ("reel", "decisions.json", "Your Keep / Cut / Not sure choices"),
+    ("reel", "plan.json", "Graphics plan (Claude)"),
+    ("reel", "caption.txt", "Post caption (Claude)"),
+    ("reel", "{rid} - contact sheet.jpg", "Contact sheet (10 stills)"),
+    ("reel", "qc.json", "QC results"),
+]
+
+
+def key_files(job, rid):
+    out, seen = [], set()
+    for where, pattern, what in FILES:
+        if where == "reel" and not rid:
+            continue
+        folder = job.reel_dir(rid) if where == "reel" else job.path
+        for f in sorted(folder.glob(pattern.format(rid=rid))):
+            if f in seen or not f.is_file():
+                continue
+            seen.add(f)
+            out.append({"what": what, "path": str(f.relative_to(studio_root())) if studio_root() in f.parents else str(f)})
+    return out
+
+
+def open_folder(target, job_name=None, rid=None):
+    """Show a folder in Windows Explorer: the studio, a clip, a reel, or a delivered reel in Drive For Review."""
+    s = load_json(SETTINGS, {}) or {}
+    if target == "studio":
+        folder = studio_root()
+    elif target in ("clip", "reel", "review"):
+        job = Job(jobs_root() / (job_name or ""))
+        if not job.file.exists() or "/" in (job_name or "") or "\\" in (job_name or ""):
+            raise FileNotFoundError(f"no clip {job_name}")
+        if target == "clip":
+            folder = job.path
+        elif rid not in job.reels():
+            raise FileNotFoundError(f"no reel {rid}")
+        elif target == "reel":
+            folder = job.reel_dir(rid)
+        else:
+            folder = Path(_entry(job, "deliver", rid).get("folder") or "")
+            drive_root = Path(s.get("drive_root") or "/nonexistent")
+            if not folder.exists() or drive_root.resolve() not in folder.resolve().parents:
+                raise FileNotFoundError("this reel hasn't been delivered to 2 For Review yet")
+    else:
+        raise ValueError(f"can't open {target!r}")
+    if not folder.exists():
+        raise FileNotFoundError(f"{folder} doesn't exist yet")
+    if not hasattr(os, "startfile"):
+        raise ValueError(f"open it yourself: {folder}")
+    os.startfile(str(folder))
+    return folder
 
 
 def actions(job, rid, c=None):
@@ -1030,6 +1171,9 @@ class Handler(BaseHTTPRequestHandler):
             if u == "/api/run":
                 run = start_step(body.get("job"), body.get("reel"), body.get("step"), body.get("typed", ""))
                 return self._send(200, {"ok": True, "id": run["id"]})
+            if u == "/api/open":
+                f = open_folder(body.get("target"), body.get("job"), body.get("reel"))
+                return self._send(200, {"ok": True, "opened": str(f)})
             if u == "/api/doctor":
                 with _cache_lock:
                     _cache.pop("doctor", None)
@@ -1133,19 +1277,84 @@ def desktop_dir():
         return Path.home() / "Desktop"
 
 
-def shortcut_text(python=None, repo=None, port=PORT):
+LAUNCHER = "Open Dashboard.cmd"
+SHORTCUT = "Mike Reels Dashboard.lnk"
+OLD_DESKTOP_CMD = "Mike Reel Dashboard.cmd"  # the first version put a copy of the launcher on the Desktop
+
+
+def launcher_text(python=None, repo=None, port=PORT):
     python = python or sys.executable
     repo = repo or ROOT
     return ("@echo off\r\n"
-            "title Mike Reel Dashboard\r\n"
+            "title Mike Reels Dashboard\r\n"
+            "echo Starting the Mike Reels dashboard. Leave this window open while you use it; close it to stop.\r\n"
             f"cd /d \"{repo}\"\r\n"
             f"\"{python}\" -m reel dashboard --port {port}\r\n"
             "if errorlevel 1 pause\r\n")
 
 
-def install_shortcut(dest_dir=None):
-    dest = Path(dest_dir) if dest_dir else desktop_dir()
-    dest.mkdir(parents=True, exist_ok=True)
-    f = dest / "Mike Reel Dashboard.cmd"
-    f.write_bytes(shortcut_text().encode("utf-8"))
-    return f
+def studio_readme(folder=None):
+    folder = Path(folder) if folder else studio_root()
+    s = load_json(SETTINGS, {}) or {}
+    drive = s.get("drive_root") or "(the synced Drive folder Mike Reels)"
+    L = ["MIKE REELS STUDIO", "=" * 17, "",
+         "Double-click \"Open Dashboard\" (or \"Mike Reels Dashboard\" on the Desktop). It opens in the browser and",
+         "shows what to do next. Everything here is made by the editor; you don't need to open these folders,",
+         "but nothing is hidden: the dashboard's \"Files\" tab and \"Open folder\" buttons take you to each one.", "",
+         "THE WORKFLOW (left to right on the board)", "-" * 41]
+    for w in WORKFLOW:
+        L += [f"{w['n']:>2}  {w['name']}   [{WHO[w['who']]}]", f"    {w['does']}", f"    What to do: {w['you']}", ""]
+    L += ["Button = code you start with a button in the dashboard (or Claude runs it in a session).",
+          "Claude  = judgment work: copy the dashboard's prompt into Claude Code (VS Code, the mike-reel-editor folder).",
+          "You     = your checkpoints.", "",
+          "WHERE THINGS ARE", "-" * 16,
+          f"{folder}",
+          "  Open Dashboard.cmd        starts the dashboard",
+          "  START HERE.txt            this file",
+          "  Clips\\                    one folder per raw clip: 2026-12-21_IMG_2790",
+          "    work.mp4                working copy of the clip",
+          "    paper-edit.md           the takes Claude kept (you approve it)",
+          "    transcript.txt, segments.md, edl.json and other .json: the editor's working files",
+          "    reels\\1.3B\\             one folder per reel cut from the clip (named by script id)",
+          "      1.3B - rough cut.mp4  rough cut",
+          "      1.3B - editor.mp4     final render",
+          "      nick-notes.md         YOUR notes (written by the dashboard)",
+          "      decisions.json        YOUR Keep / Cut / Not sure choices (written by the dashboard)",
+          "      caption.txt, plan.json, qc.json, contact sheet: Claude's and the checks' files",
+          "  preferred-takes.json      the takes you starred",
+          "  tracker-updates.csv       Reel Tracker changes made at delivery", "",
+          f"{drive}",
+          "  1 Inbox -> 2 For Review -> 3 Approved -> 4 Posted   the hand-offs (Drive)",
+          "  Raw Archive               original clips, never edited", "",
+          f"{ROOT}",
+          "  The editor's code (GitHub). Open this folder in VS Code to talk to Claude Code.", ""]
+    return "\r\n".join(L)
+
+
+def make_shortcut(lnk, target, workdir):
+    """A normal Windows shortcut (.lnk), made with the WScript.Shell COM object PowerShell ships with."""
+    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LNK);$s.TargetPath=$env:TGT;"
+          "$s.WorkingDirectory=$env:WD;$s.IconLocation='imageres.dll,18';"
+          "$s.Description='Mike Reels dashboard';$s.Save()")
+    env = {**os.environ, "LNK": str(lnk), "TGT": str(target), "WD": str(workdir)}
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env, check=True,
+                   capture_output=True)
+    return lnk
+
+
+def install(folder=None, desktop=None):
+    """Write Open Dashboard.cmd and START HERE.txt in the studio folder and a shortcut to it on the Desktop."""
+    folder = Path(folder) if folder else studio_root()
+    folder.mkdir(parents=True, exist_ok=True)
+    launcher = folder / LAUNCHER
+    launcher.write_bytes(launcher_text().encode("utf-8"))
+    readme = folder / "START HERE.txt"
+    readme.write_bytes(studio_readme(folder).encode("utf-8"))
+    out = [launcher, readme]
+    if os.name == "nt" and shutil.which("powershell"):
+        desk = Path(desktop) if desktop else desktop_dir()
+        out.append(make_shortcut(desk / SHORTCUT, launcher, folder))
+        old = desk / OLD_DESKTOP_CMD
+        if old.exists() and old.read_bytes().startswith(b"@echo off\r\ntitle Mike Reel Dashboard"):
+            old.unlink()
+    return out

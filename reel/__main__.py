@@ -1,6 +1,7 @@
 """reel: Mike's automated reel editor. The agent (Claude Code) runs these; see CLAUDE.md for the order.
 
-  python -m reel setup --drive "<Mike Reels folder>"   once: models, settings, Drive folders
+  python -m reel setup --drive "<Mike Reels folder>"   once: models, settings, Drive folders, studio folder
+  python -m reel setup --studio-only [--studio DIR]    make/move the studio folder (the work) + shortcuts
   python -m reel doctor                                check every tool is installed
   python -m reel status                                every job and its next step
   python -m reel intake [--keep]                       step 1: Inbox clips -> jobs
@@ -12,7 +13,8 @@
   python -m reel qc JOB --reel ID                      step 7: machine checks + contact sheet
   python -m reel deliver JOB --reel ID                 step 8: copy to Drive 2 For Review, log tracker change
   python -m reel lint TEXT_OR_FILE                     compliance check on any text
-  python -m reel dashboard [--install-shortcut]        Nick's dashboard in the browser (localhost)
+  python -m reel dashboard [--install-shortcut]        Nick's dashboard in the browser (localhost);
+                                                       --install-shortcut rewrites the launcher + Desktop shortcut
 JOB is a job folder name or the raw clip name (IMG_2786). --style defaults to studio.json's default_style.
 """
 import argparse
@@ -57,6 +59,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="reel", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup"); s.add_argument("--drive")
+    s.add_argument("--studio", help="the work folder (default: Documents\\Mike Reels Studio)")
+    s.add_argument("--studio-only", action="store_true", help="only make/move the studio folder and shortcuts")
     sub.add_parser("doctor"); sub.add_parser("status")
     i = sub.add_parser("intake"); i.add_argument("--keep", action="store_true", help="leave originals in the Inbox")
     i.add_argument("--inbox")
@@ -73,8 +77,11 @@ def main(argv=None):
     d.add_argument("--no-browser", action="store_true"); d.add_argument("--install-shortcut", action="store_true")
     a = ap.parse_args(argv)
 
+    if a.cmd == "setup" and a.studio_only:
+        print(f"Studio folder: {setup.studio(a.studio)}")
+        return 0
     if a.cmd in ("setup", "doctor"):
-        rows = setup.run(a.drive) if a.cmd == "setup" else setup.doctor()
+        rows = setup.run(a.drive, studio_path=a.studio) if a.cmd == "setup" else setup.doctor()
         bad = 0
         for name, ok, detail in rows:
             print(f"  {'ok ' if ok else 'XX '} {name:28} {detail}")
@@ -86,7 +93,8 @@ def main(argv=None):
     if a.cmd == "dashboard":
         from . import dashboard
         if a.install_shortcut:
-            print(f"Shortcut: {dashboard.install_shortcut()}  (double-click it to open the dashboard)")
+            for f in dashboard.install():
+                print(f"  wrote {f}")
             return 0
         return dashboard.serve(a.port, open_browser=not a.no_browser)
     if a.cmd == "intake":

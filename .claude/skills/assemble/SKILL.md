@@ -5,7 +5,7 @@ description: Step 4 of Mike's reel editing. Make the rough cut from the approved
 # Assemble
 
 1. `python -m reel assemble JOB` (all reels in the job) or `--reel 1.1A`. Fast: a minute or two.
-2. Output: `jobs/JOB/reels/<id>/<id> - rough cut.mp4`, with the approved cuts, swipe transitions, the
+2. Output: `Clips/JOB/reels/<id>/<id> - rough cut.mp4`, with the approved cuts, swipe transitions, the
    style's colour grade and cleaned voice (ffmpeg denoiser, or DeepFilterNet if studio.json turns it on).
 3. Check before going on (watch it, or at least scrub the cut points):
    - Each shot starts on Mike's first word; no dead air after a swipe.

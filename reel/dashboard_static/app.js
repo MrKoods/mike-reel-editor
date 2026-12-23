@@ -1,7 +1,9 @@
-// Mike Reel Dashboard: board + reel page. Talks to reel/dashboard.py. No libraries.
+// Mike Reels dashboard: home (workflow + to-dos + board), reel page, how-it-works page.
+// Talks to reel/dashboard.py. No libraries.
 "use strict";
 
 const STATUS = { waiting: "Waiting for you", hold: "HOLD", failed: "Failed", claude: "Needs Claude", ready: "Ready to run" };
+const WHO_ICON = { you: "✋", claude: "🤖", code: "▶" };
 const DEC = [["keep", "Keep"], ["cut", "Cut"], ["unsure", "Not sure"]];
 let BOARD = null, REEL = null, boardTimer = null;
 
@@ -10,6 +12,10 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtT = t => (t == null ? "" : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`);
 const fmtLen = s => (s ? `${Math.round(s)} s` : "");
+const cap = s => ({ qc: "QC" }[s] || s.charAt(0).toUpperCase() + s.slice(1));
+const reelHref = c => `#/reel/${encodeURIComponent(c.job)}${c.reel ? "/" + encodeURIComponent(c.reel) : ""}`;
+const lane = (wf, k) => wf.find(w => w.lane === k) || { lane: k, name: k, who: "code", you: "", does: "", n: "" };
+const whoTag = (who, labels) => `<span class="who who-${who}">${WHO_ICON[who]} ${esc(labels[who])}</span>`;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : {
@@ -27,11 +33,14 @@ function toast(msg, err) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), err ? 6000 : 2200);
 }
 
-function modal(html) {
-  $("#modal-box").innerHTML = html;
-  $("#modal").classList.remove("hidden");
-}
+function modal(html) { $("#modal-box").innerHTML = html; $("#modal").classList.remove("hidden"); }
 function closeModal() { $("#modal").classList.add("hidden"); $("#modal-box").innerHTML = ""; }
+
+async function openFolder(target, job, reel) {
+  try { const r = await api("/api/open", { target, job, reel }); toast("Opened " + r.opened); }
+  catch (e) { toast(e.message, true); }
+}
+function copy(text) { navigator.clipboard.writeText(text).then(() => toast("Copied. Paste it into Claude Code.")); }
 
 // ---------- routing ----------
 window.addEventListener("hashchange", route);
@@ -39,29 +48,39 @@ route();
 
 function route() {
   clearInterval(boardTimer);
+  window.scrollTo(0, 0);
   const h = decodeURIComponent(location.hash.slice(1));
   const m = h.match(/^\/reel\/([^/]+)(?:\/(.+))?$/);
   if (m) return showReel(m[1], m[2] || "");
+  if (h === "/guide") return showGuide();
   showBoard();
   boardTimer = setInterval(() => { if ($("#modal").classList.contains("hidden")) showBoard(true); }, 10000);
 }
 
+async function ensureBoard() {
+  if (!BOARD) { BOARD = await api("/api/board"); renderTop(BOARD); }
+  return BOARD;
+}
+
 // ---------- top bar ----------
 function renderTop(b) {
-  const waiting = b.waiting.filter(w => w.status === "waiting").length;
-  const holds = b.waiting.filter(w => w.status === "hold" || w.status === "failed").length;
-  const doc = b.doctor;
-  const inbox = b.inbox;
+  const you = b.cards.filter(c => c.status === "waiting" || c.lane === "deliver").length;
+  const holds = b.cards.filter(c => c.status === "hold" || c.status === "failed").length;
+  const doc = b.doctor, inbox = b.inbox;
   $("#topstats").innerHTML = `
     <button class="stat ${inbox.ok ? (inbox.count ? "warn" : "") : "bad"}" id="t-inbox" title="${esc(inbox.ok ? inbox.names.join(", ") : inbox.error)}">
       Inbox: <b>${inbox.ok ? inbox.count : "?"}</b>${inbox.ok ? " new" : " (Drive not found)"}</button>
-    <a class="stat ${waiting ? "warn" : ""}" href="#/">Waiting for you: <b>${waiting}</b></a>
+    <a class="stat ${you ? "warn" : ""}" href="#/">For you: <b>${you}</b></a>
     ${holds ? `<a class="stat bad" href="#/">HOLD / failed: <b>${holds}</b></a>` : ""}
     <button class="stat ${doc.ok ? "ok" : "bad"}" id="t-doc" title="Click to run reel doctor again">
       Doctor: <b>${doc.ok ? "all ok" : doc.bad.length + " to fix"}</b></button>
-    ${b.running.length ? `<span class="stat run">Running: ${b.running.map(r => esc(r.step + " " + (r.job === "*" ? "" : r.job.replace(/^.*_/, "")))).join(", ")}</span>` : ""}`;
+    ${b.running.length ? `<span class="stat run">Running: ${b.running.map(r => esc(r.step + " " + (r.job === "*" ? "" : r.job.replace(/^.*_/, "")))).join(", ")}</span>` : ""}
+    <span class="spacer"></span>
+    <button class="stat" id="t-folder" title="${esc(b.paths.studio)}">📁 Studio folder</button>
+    <a class="stat" href="#/guide">How it works</a>`;
   $("#t-doc").onclick = () => showDoctor(doc);
   $("#t-inbox").onclick = () => showInbox(inbox);
+  $("#t-folder").onclick = () => openFolder("studio");
 }
 
 function showDoctor(doc) {
@@ -80,48 +99,112 @@ function showInbox(inbox) {
   if (!inbox.ok) return modal(`<h2>Inbox</h2><p>${esc(inbox.error)}</p><div class="foot"><button class="btn primary" onclick="closeModal()">Close</button></div>`);
   modal(`<h2>Drive “1 Inbox”: ${inbox.count} new clip${inbox.count === 1 ? "" : "s"}</h2>
     ${inbox.count ? `<ul>${inbox.names.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
-    <p>Intake makes a working copy of each clip and moves the original to Raw Archive (it's never edited there).
-    Then each new clip needs <b>log</b>, and Claude does <b>select</b>. Or just tell Claude Code “edit the inbox”.</p>` : "<p>Nothing new.</p>"}
+    <p>Intake makes a working copy of each clip in the studio's Clips folder and moves the original to Raw Archive
+    (it's never edited there). Then each new clip needs <b>log</b>, and Claude does <b>select</b>. Or just tell Claude Code “edit the inbox”.</p>`
+    : "<p>Nothing new. Drop raw clips in Drive “1 Inbox” to start.</p>"}
     <div class="foot"><button class="btn" id="m-x">Close</button>
     ${inbox.count ? `<button class="btn primary" id="m-go">Run intake</button>` : ""}</div>`);
   $("#m-x").onclick = closeModal;
-  if (inbox.count) $("#m-go").onclick = () => runStep({ step: "intake", job: "", reel: "" }, () => showBoard());
+  if (inbox.count) $("#m-go").onclick = () => runStep({ step: "intake", job: "", reel: "", label: "Run intake" }, () => showBoard());
 }
 
-// ---------- board ----------
+// ---------- home: next step, to-dos, workflow board ----------
 async function showBoard(quiet) {
   let b;
   try { b = await api("/api/board"); } catch (e) { if (!quiet) $("#app").innerHTML = `<p class="pad">${esc(e.message)}</p>`; return; }
   if (location.hash && location.hash !== "#/" && location.hash !== "#") return;
   BOARD = b;
   renderTop(b);
-  const cardsAt = s => b.cards.filter(c => c.current === s);
+  const wf = b.workflow;
+  const order = wf.map(w => w.lane);
+  const byLane = k => b.cards.filter(c => c.lane === k);
+
+  // what Nick does: his checkpoints, deliver confirms, HOLDs and failures, in workflow order
+  const mine = b.cards.filter(c => c.status === "waiting" || c.status === "hold" || c.status === "failed" || c.lane === "deliver")
+    .sort((x, y) => order.indexOf(x.lane) - order.indexOf(y.lane));
+  const claude = b.cards.filter(c => c.status === "claude");
+  const ready = b.cards.filter(c => c.status === "ready" && c.lane !== "deliver");
+
+  // the hero: the earliest lane where Nick has something to do (problems first)
+  let hero = "";
+  const problems = mine.filter(c => c.status === "hold" || c.status === "failed");
+  const first = problems[0] || mine[0];
+  if (first) {
+    const L = lane(wf, first.lane);
+    const same = mine.filter(c => c.lane === first.lane && c.status === first.status);
+    const open = same.reduce((n, c) => n + (c.look_open || 0), 0);
+    const title = first.status === "hold" ? `Decide a compliance HOLD` : first.status === "failed" ? `A step failed`
+      : `${L.name}: ${same.length} reel${same.length > 1 ? "s" : ""}`;
+    hero = `<section class="hero"><div class="hero-l"><div class="eyebrow">Your next step</div><h2>${esc(title)}</h2>
+      <p>${esc(first.status === "hold" || first.status === "failed" ? first.reason : L.you)}</p>
+      ${first.lane === "review" && open ? `<p class="muted">${open} LOOK AT line${open > 1 ? "s" : ""} to decide across these reels.</p>` : ""}</div>
+      <div class="hero-r"><a class="btn primary big" href="${reelHref(first)}">Start with ${esc(first.clip)}${first.reel ? " · " + esc(first.reel) : ""} →</a></div></section>`;
+  } else if (claude.length) {
+    hero = `<section class="hero"><div class="hero-l"><div class="eyebrow">Your next step</div><h2>Hand ${claude.length} reel${claude.length > 1 ? "s" : ""} to Claude</h2>
+      <p>Nothing is waiting on you. Copy the prompt below into Claude Code (VS Code, mike-reel-editor folder).</p></div></section>`;
+  } else if (ready.length) {
+    hero = `<section class="hero"><div class="hero-l"><div class="eyebrow">Your next step</div><h2>Run the next step</h2>
+      <p>${ready.length} reel${ready.length > 1 ? "s are" : " is"} ready for a button step. Open one and press the blue button.</p></div></section>`;
+  } else {
+    hero = `<section class="hero"><div class="hero-l"><div class="eyebrow">Your next step</div><h2>All caught up</h2>
+      <p>${b.inbox.count ? `${b.inbox.count} new clip(s) in the Inbox: use the Inbox button to take them in.` : "Drop new clips in Drive “1 Inbox” to start a batch."}</p></div></section>`;
+  }
+
+  const li = c => `<li><a href="${reelHref(c)}">${esc(c.clip)}${c.reel ? " · " + esc(c.reel) : ""}</a>
+    <span class="pill s-${c.status}">${STATUS[c.status]}</span> <span class="muted">${esc(c.reason)}</span></li>`;
+  const groupedMine = [...new Set(mine.map(c => c.lane))].map(k => {
+    const L = lane(wf, k), list = mine.filter(c => c.lane === k);
+    return `<div class="tgroup"><div class="tg-h">${esc(L.name)} <span class="muted">(${list.length})</span></div>
+      <div class="how">How: ${esc(L.you)}</div><ul>${list.map(li).join("")}</ul></div>`;
+  }).join("");
+  const allPrompts = claude.map(c => c.prompt).join("\n");
+  const todo = `<div class="todos">
+    <div class="tcol t-you"><h3>${WHO_ICON.you} You <span class="muted">${mine.length}</span></h3>${groupedMine || `<p class="muted">Nothing waiting on you.</p>`}</div>
+    <div class="tcol t-claude"><h3>${WHO_ICON.claude} Claude <span class="muted">${claude.length}</span></h3>
+      ${claude.length ? `<p class="how">How: copy the prompt into Claude Code. The cards move on their own once Claude is done.</p>
+        <ul>${claude.map(li).join("")}</ul><code class="prompt">${esc(allPrompts)}</code>
+        <button class="btn" id="copy-all">Copy ${claude.length > 1 ? "all " + claude.length + " prompts" : "prompt"}</button>`
+        : `<p class="muted">Nothing for Claude right now.</p>`}</div>
+    <div class="tcol t-code"><h3>${WHO_ICON.code} Buttons ready <span class="muted">${ready.length}</span></h3>
+      ${ready.length ? `<p class="how">How: open the reel and press the blue button. It asks first and shows its progress.</p><ul>${ready.map(li).join("")}</ul>`
+        : `<p class="muted">No button steps waiting.</p>`}</div></div>`;
+
+  // where the batch is: the 9 steps, done / now / next
   const check = b.checklist.map(r => {
     const icon = { done: "✅", now: "▶", next: "⏭", todo: "⬜" }[r.mark];
-    const st = Object.entries(r.statuses).map(([k, v]) => `${v} ${STATUS[k] ? STATUS[k].toLowerCase() : k}`).join(", ");
     const counts = r.step === "feedback" ? (r.here ? `${r.here} in review` : "") : `${r.done}/${r.total} done`;
-    return `<div class="ck ${r.mark}"><div class="n">${icon} ${r.n} · ${r.mark === "todo" ? "" : r.mark}</div>
-      <div class="t">${esc(r.label)}</div><div class="c">${counts}${st ? "<br>" + esc(st) : ""}</div></div>`;
+    return `<div class="ck ${r.mark}" title="${esc(Object.entries(r.statuses).map(([k, v]) => `${v} ${STATUS[k] || k}`).join(", "))}">
+      <span>${icon} ${r.n} ${esc(r.label)}</span><span class="c">${counts}</span></div>`;
   }).join("");
-  const waiting = b.waiting.length ? `<details class="waiting" open><summary>Waiting for you / blocked (${b.waiting.length})</summary><ul>${
-    b.waiting.map(w => `<li><a href="#/reel/${encodeURIComponent(w.key)}">${esc(w.clip)}${w.reel ? " · " + esc(w.reel) : ""}</a>
-      <span class="pill s-${w.status}">${STATUS[w.status]}</span> ${esc(w.reason)}</li>`).join("")}</ul></details>` : "";
-  const cols = b.steps.map(s => {
-    const cs = cardsAt(s.step);
+
+  // the workflow board: every lane, empty ones folded
+  const cols = wf.map(L => {
+    const cs = byLane(L.lane);
+    if (!cs.length) return `<div class="lane folded who-b-${L.who}" title="${esc(L.name + ": " + L.does)}">
+      <div class="lh"><span class="ln">${esc(L.n)}</span><span class="vt">${esc(L.name)}</span><span class="cnt">0</span></div></div>`;
     const groups = {};
     cs.forEach(c => (groups[c.script || c.key] = groups[c.script || c.key] || []).push(c));
     const body = Object.entries(groups).map(([sid, list]) => {
       const total = (b.alternates[sid] || []).length;
       if (list.length === 1 && total < 2) return cardHtml(list[0]);
-      return `<div class="group"><div class="gh"><b>${esc(sid)}</b> · ${esc(list[0].topic)} · ${total || list.length} takes</div>
+      return `<div class="group"><div class="gh"><b>${esc(sid)}</b> · ${esc(list[0].topic)} · ${total || list.length} takes · ★ = preferred</div>
         ${list.map(cardHtml).join("")}</div>`;
     }).join("");
-    return `<div class="col"><h3><span>${s.n} ${esc(s.label)}</span><span class="cnt">${cs.length}</span></h3>${body}</div>`;
+    return `<div class="lane who-b-${L.who}"><div class="lh"><span class="ln">${esc(L.n)}</span><b>${esc(L.name)}</b>
+      <span class="cnt">${cs.length}</span></div>${whoTag(L.who, b.who)}<div class="does">${esc(L.does)}</div>${body}</div>`;
   }).join("");
-  $("#app").innerHTML = `<div class="check">${check}</div>${waiting}<div class="board">${cols}</div>`;
+  const gridCols = wf.map(L => (byLane(L.lane).length ? "minmax(210px, 1fr)" : "42px")).join(" ");
+
+  $("#app").innerHTML = `${hero}${todo}
+    <div class="section-h"><h2>Where the batch is</h2><span class="muted">the 9 steps · ✅ done · ▶ now · ⏭ next</span></div>
+    <div class="check">${check}</div>
+    <div class="section-h"><h2>Workflow board</h2><span class="muted">left to right: ${WHO_ICON.code} button steps ·
+      ${WHO_ICON.claude} Claude · ${WHO_ICON.you} your checkpoints. Click a card to open the reel. <a href="#/guide">How it works</a></span></div>
+    <div class="board" style="grid-template-columns:${gridCols}">${cols}</div>`;
+  if ($("#copy-all")) $("#copy-all").onclick = () => copy(allPrompts);
   document.querySelectorAll(".card").forEach(el => el.onclick = e => {
     if (e.target.closest(".star")) return;
-    location.hash = "#/reel/" + el.dataset.key;
+    location.hash = el.dataset.href;
   });
   document.querySelectorAll(".card .star").forEach(el => el.onclick = async e => {
     e.stopPropagation();
@@ -134,15 +217,52 @@ function cardHtml(c) {
   const badges = [];
   if (c.length) badges.push(`<span class="pill b-len">${fmtLen(c.length)}</span>`);
   if (c.flags) badges.push(`<span class="pill b-flag">⚠ ${c.flags} flag${c.flags > 1 ? "s" : ""}</span>`);
-  if (c.look) badges.push(`<span class="pill b-look">LOOK AT ${c.look}${c.look_open < c.look ? ` (${c.look - c.look_open} decided)` : ""}</span>`);
-  if (c.stale.length) badges.push(`<span class="pill b-stale">out of date: ${esc(c.stale.join(", "))}</span>`);
+  if (c.look) badges.push(`<span class="pill b-look">LOOK AT ${c.look - c.look_open}/${c.look} decided</span>`);
+  if (c.stale && c.stale.length) badges.push(`<span class="pill b-stale">↻ out of date: ${esc(c.stale.join(", "))}</span>`);
   if (c.notes) badges.push(`<span class="pill b-stale">✎ notes</span>`);
   const star = c.reel ? `<button class="star ${c.preferred ? "on" : ""}" title="Preferred take" data-job="${esc(c.job)}" data-reel="${esc(c.reel)}">★</button>` : "";
-  return `<div class="card" data-key="${encodeURIComponent(c.job)}${c.reel ? "/" + encodeURIComponent(c.reel) : ""}">
+  return `<div class="card" data-href="${reelHref(c)}">
     <div class="row1"><span class="clip">${esc(c.clip)}</span>${star}</div>
     <div class="topic">${c.script ? `<b>${esc(c.script)}</b> · ` : ""}${esc(c.topic || "no script yet")}</div>
     <div class="badges"><span class="pill s-${c.status}">${STATUS[c.status] || esc(c.status)}</span>${badges.join("")}</div>
     <div class="why">${esc(c.reason)}</div></div>`;
+}
+
+// ---------- how it works ----------
+async function showGuide() {
+  let b;
+  try { b = await ensureBoard(); } catch (e) { $("#app").innerHTML = `<p class="pad">${esc(e.message)}</p>`; return; }
+  const p = b.paths;
+  $("#app").innerHTML = `<div class="guide">
+    <a href="#/">← Back to the board</a>
+    <h1>How it works</h1>
+    <p>Mike films, the clips go in Drive “1 Inbox”, and each one moves left to right through these stages until it's a finished
+      reel in Drive “2 For Review”. Three kinds of stage:</p>
+    <p>${whoTag("code", b.who)} code that runs when you press its button (Claude can also run it in a session) ·
+      ${whoTag("claude", b.who)} judgment work: copy the dashboard's prompt into Claude Code ·
+      ${whoTag("you", b.who)} your checkpoints. Nothing gets posted by anyone but Mike.</p>
+    <ol class="wf">${b.workflow.map(w => `<li class="who-b-${w.who}"><div class="wf-h"><span class="ln">${esc(w.n)}</span>
+      <b>${esc(w.name)}</b> ${whoTag(w.who, b.who)}</div><div>${esc(w.does)}</div>
+      <div class="how">What to do: ${esc(w.you)}</div></li>`).join("")}</ol>
+    <h2>Where things are</h2>
+    <div class="folders">
+      <div class="fold"><b>Studio folder: everything for the reels</b><code>${esc(p.studio)}</code>
+        <ul><li><b>Open Dashboard.cmd</b> starts this page (the Desktop shortcut points to it)</li>
+        <li><b>START HERE.txt</b> this guide, as a text file</li>
+        <li><b>Clips\\</b> one folder per raw clip; inside, <b>reels\\&lt;script id&gt;\\</b> holds the rough cut, the final render,
+          <b>nick-notes.md</b> (your notes) and <b>decisions.json</b> (your Keep / Cut choices)</li>
+        <li><b>preferred-takes.json</b> the takes you starred</li></ul>
+        <button class="btn" id="g-open">📁 Open studio folder</button></div>
+      <div class="fold"><b>Drive: the hand-offs</b><code>${esc(p.drive)}</code>
+        <ul><li><b>1 Inbox</b> new clips → <b>2 For Review</b> finished reels for you → <b>3 Approved</b> (you move it) → <b>4 Posted</b> (Mike)</li>
+        <li><b>Raw Archive</b> original clips, never edited</li></ul></div>
+      <div class="fold"><b>The editor's code (GitHub)</b><code>${esc(p.code)}</code>
+        <ul><li>Open this folder in VS Code to talk to Claude Code. You never need to change anything in it.</li></ul></div>
+    </div>
+    <h2>Words you'll see</h2>
+    <dl class="gloss">${b.glossary.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+  </div>`;
+  $("#g-open").onclick = () => openFolder("studio");
 }
 
 // ---------- reel page ----------
@@ -155,26 +275,76 @@ async function showReel(job, reel, keepVideo) {
   const prevTime = keepVideo && VID ? VID.currentTime : 0;
   const prevKey = keepVideo ? curVideo?.key : null;
   REEL = d;
-  if (!BOARD) api("/api/board").then(b => { BOARD = b; renderTop(b); }).catch(() => {});
-  const c = d.card;
-  const track = c.steps.map(s => `<span class="tk ${s.state} ${s.step === c.current ? "cur" : ""}" title="${esc(s.why || s.at || "")}">${
-    { done: "✓ ", stale: "↻ ", hold: "⛔ ", waiting: "… ", error: "✗ " }[s.state] || ""}${esc(cap(s.step))}${s.state === "stale" ? " (out of date)" : ""}</span>`).join("");
+  let b = null;
+  try { b = await ensureBoard(); } catch { /* the page still works without the board */ }
+  const c = d.card, wf = d.workflow, L = lane(wf, c.lane);
+  const li = wf.findIndex(w => w.lane === c.lane);
+  const staleSteps = new Set(c.stale || []);
+
+  // the workflow path for this reel
+  const path = wf.map((w, i) => {
+    const st = i < li ? "done" : i === li ? "cur" : "todo";
+    const stale = staleSteps.has(w.lane);
+    return `<span class="tk ${st} ${stale ? "stale" : ""}" title="${esc(w.does)}">${i < li && !stale ? "✓ " : stale ? "↻ " : ""}${WHO_ICON[w.who]} ${esc(w.name)}</span>`;
+  }).join('<span class="arr">›</span>');
+
+  // previous / next reel in the same lane, for working through a batch
+  let nav = "";
+  if (b) {
+    const same = b.cards.filter(x => x.lane === c.lane);
+    const i = same.findIndex(x => x.key === c.key);
+    if (same.length > 1 && i >= 0) {
+      const prev = same[(i - 1 + same.length) % same.length], next = same[(i + 1) % same.length];
+      nav = `<span class="nav"><a class="btn" href="${reelHref(prev)}">‹ ${esc(prev.clip)}</a>
+        <span class="muted">${i + 1} of ${same.length} in ${esc(L.name)}</span>
+        <a class="btn" href="${reelHref(next)}">${esc(next.clip)} ›</a></span>`;
+    }
+  }
+
+  // "what to do now": the lane's how-to plus the one action that moves it on
+  const nextLane = wf[li + 1];
+  const primary = d.actions.find(a => a.current && a.enabled);
+  let doNow = `<p>${esc(L.you)}</p>`;
+  if (c.lane === "review") {
+    const decided = d.look.filter(l => l.decision && l.decision !== "unsure").length;
+    doNow = `<ol class="steps">
+      <li>Play the rough cut <button class="btn" id="play-rough">▶ Play from the start</button></li>
+      <li>On the right, click each LOOK AT line to hear it and choose <b>Keep</b>, <b>Cut</b> or <b>Not sure</b>
+        <span class="progress"><span style="width:${d.look.length ? (100 * decided / d.look.length) : 0}%"></span></span>
+        <b>${decided} of ${d.look.length}</b> decided</li>
+      <li>Optional: anything else in <b>My notes</b></li>
+      <li>When every line is decided, copy the prompt that appears here into Claude Code</li></ol>`;
+  }
+  if (c.status === "hold" || c.status === "failed") doNow += `<div class="blocked">⛔ ${esc(c.reason)}</div>`;
+  if (c.prompt) doNow += `<div class="claude"><b>${WHO_ICON.claude} For Claude:</b> copy this into Claude Code (VS Code, mike-reel-editor folder):
+      <code id="prompt">${esc(c.prompt)}</code><button class="btn" id="copy">Copy prompt</button></div>`;
+  if (primary && c.status === "ready") doNow += `<button class="btn primary big" id="do-primary">${esc(primary.label)}</button>
+      <span class="muted"> ${esc(primary.confirm)}</span>`;
+  if (c.lane === "approve") {
+    const ap = d.actions.find(a => a.step === "approve");
+    if (ap && ap.enabled) doNow += `<button class="btn primary big" id="do-approve">Approve paper edit</button>
+      <button class="btn" id="go-paper">Read the paper edit</button>`;
+  }
+  if (c.lane === "watch" && d.review_folder) doNow += `<button class="btn primary big" id="open-review">📁 Open it in 2 For Review</button>`;
+  if (nextLane) doNow += `<div class="muted after">After this: ${WHO_ICON[nextLane.who]} ${esc(nextLane.name)}</div>`;
+
   const btns = d.actions.map(a => `<button class="btn ${a.current && a.enabled ? "primary" : ""}" data-step="${a.step}" ${a.enabled ? "" : "disabled"}
       title="${esc(a.enabled ? a.confirm : a.why)}">${esc(a.label)}</button>`).join("");
   const blocked = [...new Set(d.actions.filter(a => !a.enabled && /HOLD/.test(a.why)).map(a => a.why))];
-  const staleNote = c.steps.filter(s => s.state === "stale").map(s => `<div class="blocked" style="color:var(--amber)">↻ ${esc(cap(s.step))} is out of date: ${esc(s.why)}</div>`).join("");
-  const claude = c.prompt ? `<div class="claude"><b>Needs Claude:</b> ${esc(c.reason)}. Copy this into Claude Code:
-      <code id="prompt">${esc(c.prompt)}</code><button class="btn" id="copy">Copy</button></div>` : "";
+  const staleNote = c.steps.filter(s => s.state === "stale").map(s => `<div class="blocked amber">↻ ${esc(cap(s.step))} is out of date: ${esc(s.why)}</div>`).join("");
+  const stepTrack = c.steps.map(s => `<span class="tk ${s.state} ${s.step === c.current ? "cur" : ""}" title="${esc(s.why || s.at || "")}">${
+    { done: "✓ ", stale: "↻ ", hold: "⛔ ", waiting: "… ", error: "✗ " }[s.state] || ""}${esc(cap(s.step))}${s.state === "stale" ? " (out of date)" : ""}</span>`).join("");
   const star = d.reel ? `<button class="btn" id="pref">${c.preferred ? "★ Preferred take" : "☆ Mark as preferred take"}</button>` : "";
 
   $("#app").innerHTML = `<div class="reel">
     <div class="reel-head"><a href="#/">← Board</a>
       <h1>${esc(d.clip)}${d.reel ? " · " + esc(d.reel) : ""} <span class="muted" style="font-weight:400">${esc(d.title || (d.script || {}).topic || "")}</span></h1>
-      <span class="pill s-${c.status}">${STATUS[c.status]}</span><span class="muted">${esc(c.reason)}</span>${star}</div>
-    <div class="track">${track}</div>
-    <div class="actions"><b>Steps</b> <span class="muted">(each asks before it runs; one at a time per clip)</span>
-      <div class="btns">${btns}</div>${blocked.map(b => `<div class="blocked">⛔ ${esc(b)}</div>`).join("")}${staleNote}${claude}
-      ${d.running.length ? `<div class="blocked" style="color:var(--purple)">Running now: ${d.running.map(r => esc(r.step)).join(", ")}</div>` : ""}</div>
+      <span class="pill s-${c.status}">${STATUS[c.status]}</span>${star}${nav}</div>
+    <div class="path">${path}</div>
+    <section class="donow who-b-${L.who}"><div class="eyebrow">What to do now · ${esc(L.name)} · ${whoTag(L.who, d.who)}</div>${doNow}</section>
+    <details class="actions" ${staleNote || blocked.length ? "open" : ""}><summary><b>All steps</b> <span class="muted">run or re-run any step · each asks before it runs · one at a time per clip</span></summary>
+      <div class="track">${stepTrack}</div><div class="btns">${btns}</div>${blocked.map(x => `<div class="blocked">⛔ ${esc(x)}</div>`).join("")}${staleNote}
+      ${d.running.length ? `<div class="blocked purple">Running now: ${d.running.map(r => esc(r.step)).join(", ")}</div>` : ""}</details>
     <div class="grid2">
       <div>
         <div class="panel"><div class="vtabs" id="vtabs"></div><video id="vid" controls preload="metadata"></video></div>
@@ -186,37 +356,42 @@ async function showReel(job, reel, keepVideo) {
       <div><div class="tabs" id="tabs"></div><div id="tab"></div></div>
     </div></div>`;
 
-  // actions
-  document.querySelectorAll(".actions [data-step]").forEach(el => el.onclick = () => {
-    const a = d.actions.find(x => x.step === el.dataset.step);
-    runStep({ ...a, job: d.job, reel: d.reel || "" }, () => showReel(d.job, d.reel || "", true));
-  });
-  if ($("#copy")) $("#copy").onclick = () => navigator.clipboard.writeText(c.prompt).then(() => toast("Copied. Paste it into Claude Code."));
+  document.querySelectorAll(".actions [data-step]").forEach(el => el.onclick = () => startAction(d, el.dataset.step));
+  if ($("#do-primary")) $("#do-primary").onclick = () => startAction(d, primary.step);
+  if ($("#do-approve")) $("#do-approve").onclick = () => startAction(d, "approve");
+  if ($("#go-paper")) $("#go-paper").onclick = () => { curTab = "paper"; renderTab(); $("#tabs").scrollIntoView({ behavior: "smooth" }); };
+  if ($("#open-review")) $("#open-review").onclick = () => openFolder("review", d.job, d.reel);
+  if ($("#copy")) $("#copy").onclick = () => copy(c.prompt);
   if ($("#pref")) $("#pref").onclick = async () => {
-    try { await api("/api/preferred", { job: d.job, reel: d.reel }); showReel(d.job, d.reel, true); } catch (e) { toast(e.message, true); }
+    try { await api("/api/preferred", { job: d.job, reel: d.reel }); BOARD = null; showReel(d.job, d.reel, true); } catch (e) { toast(e.message, true); }
   };
 
   // video
   VID = $("#vid");
   $("#vtabs").innerHTML = d.videos.map(v => `<button data-k="${esc(v.key)}">${esc(v.label)}</button>`).join("") ||
     `<span class="muted">No video yet.</span>`;
-  document.querySelectorAll("#vtabs button").forEach(b => b.onclick = () => pickVideo(b.dataset.k));
+  document.querySelectorAll("#vtabs button").forEach(x => x.onclick = () => pickVideo(x.dataset.k));
   const start = d.videos.find(v => v.key === prevKey) || d.videos.find(v => v.key.startsWith("final")) ||
     d.videos.find(v => v.key === "rough") || d.videos[0];
   if (start) pickVideo(start.key, prevTime);
   VID.addEventListener("play", tick); VID.addEventListener("seeked", () => highlight(true));
   VID.addEventListener("pause", () => cancelAnimationFrame(rafId));
+  if ($("#play-rough")) $("#play-rough").onclick = () => { if (d.videos.find(v => v.key === "rough")) pickVideo("rough"); seek(0.3, true); };
 
   // tabs
   const tabs = [["review", `Review${d.look.length ? ` (${d.look.filter(l => !l.decision || l.decision === "unsure").length} open)` : ""}`],
     ["flags", `Compliance${(d.flags.live.length + d.flags.recorded.length) ? " ⚠" : ""}`], ["paper", "Paper edit"],
-    ["script", "Script vs said"], ["qc", "QC & caption"], ["more", "Takes & history"]];
+    ["script", "Script vs said"], ["qc", "QC & caption"], ["more", "Files & history"]];
   $("#tabs").innerHTML = tabs.map(([k, l]) => `<button data-t="${k}">${esc(l)}</button>`).join("");
-  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { curTab = b.dataset.t; renderTab(); });
+  document.querySelectorAll("#tabs button").forEach(x => x.onclick = () => { curTab = x.dataset.t; renderTab(); });
   renderTab();
 }
 
-const cap = s => ({ qc: "QC" }[s] || s.charAt(0).toUpperCase() + s.slice(1));
+function startAction(d, step) {
+  const a = d.actions.find(x => x.step === step);
+  if (!a) return;
+  runStep({ ...a, job: d.job, reel: d.reel || "" }, () => { BOARD = null; showReel(d.job, d.reel || "", true); });
+}
 
 function pickVideo(key, t = 0) {
   const v = REEL.videos.find(x => x.key === key);
@@ -299,19 +474,19 @@ function renderTab() {
     const looks = d.look.length ? d.look.map((l, i) => {
       const s = l.source, r = l.reel;
       const where = [r ? `reel ${fmtT(r.start)}` : "", s ? `clip ${fmtT(s.start)} · segment ${s.seg}, words ${s.from}–${s.to}${s.partial ? " (check the exact end)" : ""}` : ""].filter(Boolean).join(" · ");
-      return `<div class="look"><div class="${l.quote ? "q" : ""}" data-i="${i}">${l.quote ? `“${esc(l.quote)}”` : `<b>${esc(l.note)}</b>`}</div>
+      return `<div class="look ${l.decision ? "d-" + l.decision : ""}"><div class="${l.quote ? "q" : ""}" data-i="${i}">${l.quote ? `▶ “${esc(l.quote)}”` : `<b>${esc(l.note)}</b>`}</div>
         ${l.quote ? `<div class="note">${esc(l.note)}</div>` : ""}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="t">${where ? "▶ " + esc(where) : "no single place in the video"}</span>
+          <span class="t">${where ? esc(where) : "no single place in the video"}</span>
           <span class="seg3">${DEC.map(([k, lab]) => `<button class="${k} ${l.decision === k ? "on" : ""}" data-id="${l.id}" data-d="${k}">${lab}</button>`).join("")}</span>
         </div></div>`;
     }).join("") : `<p class="muted">No LOOK AT notes for this reel.</p>`;
     el.innerHTML = `<div class="panel"><h2>LOOK AT lines</h2>
-        <p class="muted" style="margin-top:0">Click a line to hear it. Your choices go to <code>decisions.json</code>; Claude applies them
-        to the cut (nothing here re-renders). Keep = leave it in · Cut = take it out · Not sure = ask again.</p>${looks}</div>
+        <p class="muted" style="margin-top:0">Click a line to hear it. Your choices are saved to <code>decisions.json</code> in this reel's folder;
+        Claude applies them to the cut (nothing here re-renders). Keep = leave it in · Cut = take it out · Not sure = ask again.</p>${looks}</div>
       ${d.reel ? `<div class="panel"><h2>My notes</h2><textarea id="notes" placeholder="Anything about this reel: what to change, what you liked…">${esc(d.nick_notes)}</textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button class="btn primary" id="save-notes">Save notes</button>
-        <span class="muted" id="notes-state">Saved to reels/${esc(d.reel)}/nick-notes.md</span></div></div>` : ""}
+        <span class="muted" id="notes-state">Saved to nick-notes.md in this reel's folder (Ctrl+S saves)</span></div></div>` : ""}
       ${d.edl_notes ? `<div class="panel"><h2>Claude's notes on the takes</h2><div class="muted">${esc(d.edl_notes)}</div></div>` : ""}`;
     el.querySelectorAll(".look .q").forEach(q => q.onclick = () => { const l = d.look[+q.dataset.i]; jump(l.reel?.start, l.source?.start); });
     el.querySelectorAll(".seg3 button").forEach(b => b.onclick = () => decide(b.dataset.id, b.dataset.d));
@@ -330,11 +505,14 @@ function renderTab() {
     el.querySelectorAll(".flag[data-r]").forEach(f => f.onclick = () => jump(f.dataset.r === "" ? null : +f.dataset.r, f.dataset.s === "" ? null : +f.dataset.s));
   } else if (curTab === "paper") {
     const p = d.paper;
+    const ap = d.actions.find(a => a.step === "approve");
     el.innerHTML = `<div class="panel"><h2>Paper edit (what's kept)</h2>
       ${p.intro.map(x => `<p style="margin:4px 0">${esc(x)}</p>`).join("")}
       <table class="pe">${p.rows.map(r => `<tr><td class="muted">${r.n}</td><td class="muted">seg ${esc(r.seg)}</td><td>${esc(r.kept)}</td></tr>`).join("")}</table>
       ${p.after.map(x => `<p class="muted" style="margin:6px 0">${esc(x)}</p>`).join("")}
-      ${!p.rows.length ? `<p class="muted">No paper edit yet.</p>` : ""}</div>`;
+      ${!p.rows.length ? `<p class="muted">No paper edit yet.</p>` : ""}
+      ${ap && ap.enabled ? `<button class="btn primary" id="tab-approve">Approve paper edit</button>` : ""}</div>`;
+    if ($("#tab-approve")) $("#tab-approve").onclick = () => startAction(d, "approve");
   } else if (curTab === "script") {
     const cmp = d.compare;
     el.innerHTML = d.script ? `<div class="panel"><h2>Script ${esc(d.script.id)} vs what Mike said</h2>
@@ -354,7 +532,13 @@ function renderTab() {
         ${d.contact_sheet ? `<img class="sheet" src="${esc(d.contact_sheet)}" alt="contact sheet">` : ""}</div>
       <div class="panel"><h2>Post caption</h2>${d.caption ? `<pre class="cap">${esc(d.caption)}</pre>` : `<p class="muted">caption.txt isn't written yet (Claude writes it at the qc step).</p>`}</div>`;
   } else if (curTab === "more") {
-    el.innerHTML = `<div class="panel"><h2>Takes of ${esc(d.reel || "")}</h2>${d.alternates.length > 1 ? d.alternates.map(a =>
+    el.innerHTML = `<div class="panel"><h2>Files</h2>
+        <p class="muted" style="margin-top:0">In the studio folder (${esc((BOARD && BOARD.paths.studio) || "")}).</p>
+        <table class="pe">${d.files.map(f => `<tr><td>${esc(f.what)}</td><td class="muted mono">${esc(f.path)}</td></tr>`).join("")}</table>
+        <div class="btns" style="margin-top:8px"><button class="btn" id="o-clip">📁 Open clip folder</button>
+          ${d.reel ? `<button class="btn" id="o-reel">📁 Open reel folder</button>` : ""}
+          ${d.review_folder ? `<button class="btn" id="o-review">📁 Open in 2 For Review</button>` : ""}</div></div>
+      <div class="panel"><h2>Takes of ${esc(d.reel || "")}</h2>${d.alternates.length > 1 ? d.alternates.map(a =>
         `<div style="margin:4px 0">${a.preferred ? "★" : "☆"} <a href="#/reel/${encodeURIComponent(a.job)}/${encodeURIComponent(a.reel)}">${esc(a.clip)}</a>
          <span class="muted">${fmtLen(a.length)}</span>${a.job === d.job ? " <span class='muted'>(this one)</span>" : ""}</div>`).join("")
         : `<p class="muted">Only one take of this script.</p>`}</div>
@@ -362,6 +546,9 @@ function renderTab() {
       <div class="panel"><h2>Runs from this dashboard</h2>${d.runs.length ? d.runs.slice().reverse().map(r =>
         `<details><summary>${esc(r.ended || r.started)} · ${esc(r.step)}${r.reel ? " " + esc(r.reel) : ""} · ${r.rc === 0 ? "ok" : r.rc === 2 ? "checks to look at" : "failed (" + esc(r.rc) + ")"}</summary>
          <pre class="out">${esc((r.tail || []).join("\n"))}</pre></details>`).join("") : `<p class="muted">None yet.</p>`}</div>`;
+    $("#o-clip").onclick = () => openFolder("clip", d.job);
+    if ($("#o-reel")) $("#o-reel").onclick = () => openFolder("reel", d.job, d.reel);
+    if ($("#o-review")) $("#o-review").onclick = () => openFolder("review", d.job, d.reel);
   }
 }
 
@@ -378,16 +565,10 @@ async function decide(id, val) {
   const next = line.decision === val ? null : val;
   try {
     await api("/api/decisions", { job: REEL.job, reel: REEL.reel, decisions: { [id]: next } });
-    line.decision = next;
-    renderTab();
     toast(next ? `Saved: ${DEC.find(x => x[0] === next)[1]}` : "Cleared");
-    refreshHeader();
+    BOARD = null;
+    showReel(REEL.job, REEL.reel || "", true);  // the "what to do now" box depends on the decisions
   } catch (e) { toast(e.message, true); }
-}
-
-async function refreshHeader() {
-  // status (waiting -> needs Claude) depends on the decisions: reload, keeping the video where it is
-  showReel(REEL.job, REEL.reel || "", true);
 }
 
 async function saveNotes() {
@@ -406,7 +587,7 @@ function runStep(a, after) {
     ${isDeliver ? `<p><b>This copies the reel to Drive “2 For Review”.</b> Type <b>${esc(a.reel)}</b> to confirm:
       <input id="typed" autocomplete="off" style="width:110px"></p>` : ""}
     <div class="foot"><button class="btn" id="m-no">Cancel</button>
-      <button class="btn ${isDeliver ? "danger" : "primary"}" id="m-yes" ${isDeliver ? "disabled" : ""}>${isDeliver ? "Deliver" : "Run"}</button></div>`);
+      <button class="btn ${isDeliver ? "danger" : "primary"}" id="m-yes" ${isDeliver ? "disabled" : ""}>${isDeliver ? "Deliver" : a.step === "approve" ? "Approve" : "Run"}</button></div>`);
   $("#m-no").onclick = closeModal;
   if (isDeliver) { $("#typed").oninput = e => { $("#m-yes").disabled = e.target.value.trim() !== a.reel; }; $("#typed").focus(); }
   $("#m-yes").onclick = async () => {

@@ -7,3 +7,4 @@ models/
 jobs/
 studio.json
 *.part
+.claude/settings.local.json

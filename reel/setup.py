@@ -8,7 +8,7 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-from .config import DRIVE_FOLDERS, FACE_CASCADE, HYPERFRAMES, MODELS, PARAKEET, SETTINGS
+from .config import CLIPS, DEFAULT_STUDIO, DRIVE_FOLDERS, FACE_CASCADE, HYPERFRAMES, MODELS, PARAKEET, ROOT, SETTINGS
 from .studio import load_json, save_json
 
 PARAKEET_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
@@ -54,6 +54,9 @@ def doctor():
     if s:
         inbox = Path(s["drive_root"]) / DRIVE_FOLDERS["inbox"]
         rows.append(("Drive inbox", inbox.exists(), str(inbox)))
+        st = s.get("studio")
+        rows.append(("studio folder", bool(st) and Path(st).exists(),
+                     st or "not set: python -m reel setup --studio \"<Documents>\\Mike Reels Studio\""))
     else:
         rows.append(("studio.json", False, "run: python -m reel setup --drive \"<path to Mike Reels>\""))
     return rows
@@ -109,9 +112,61 @@ def hyperframes(log=print):
     return r.returncode == 0
 
 
-def run(drive_root=None, log=print):
-    log("1/3 settings and Drive folders")
+def _merge_into(src, dest, log):
+    """Move src (file or folder) to dest unless dest already exists."""
+    if dest.exists():
+        log(f"  kept {src} (already in the studio: {dest})")
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+    return True
+
+
+def claude_access(folder, log=print):
+    """Let Claude Code read and write the studio folder from this repo without asking each time
+    (.claude/settings.local.json, not in git)."""
+    p = ROOT / ".claude" / "settings.local.json"
+    s = load_json(p, {}) or {}
+    dirs = s.setdefault("permissions", {}).setdefault("additionalDirectories", [])
+    if str(folder) not in dirs:
+        dirs.append(str(folder))
+        save_json(p, s)
+        log(f"  Claude Code can now work in {folder}")
+
+
+def studio(path=None, log=print):
+    """Make the studio folder (the work, separate from this code), move any old jobs/ into its Clips folder,
+    write Open Dashboard.cmd and START HERE.txt, and put a dashboard shortcut on the Desktop."""
+    from . import dashboard
+    folder = Path(path).expanduser() if path else DEFAULT_STUDIO
+    clips = folder / CLIPS
+    clips.mkdir(parents=True, exist_ok=True)
+    old = ROOT / "jobs"
+    if old.exists() and old.resolve() != clips.resolve():
+        moved = 0
+        for item in sorted(old.iterdir()):
+            dest = clips / item.name if (item / "job.json").exists() else folder / item.name
+            moved += _merge_into(item, dest, log)
+        if not any(old.iterdir()):
+            try:
+                old.rmdir()
+            except OSError:  # Windows refuses while another program (VS Code) watches the folder: harmless
+                log(f"  {old} is empty now; delete it when nothing has it open")
+        log(f"  moved {moved} item(s) from {old} to {folder}")
+    s = load_json(SETTINGS, {}) or {}
+    s["studio"] = str(folder)
+    save_json(SETTINGS, s)
+    claude_access(folder, log)
+    for f in dashboard.install(folder):
+        log(f"  wrote {f}")
+    return folder
+
+
+def run(drive_root=None, log=print, studio_path=None):
+    log("1/3 settings, Drive folders and the studio folder")
     settings(drive_root, log)
+    if studio_path or not (load_json(SETTINGS, {}) or {}).get("studio"):
+        studio(studio_path, log)
     log("2/3 models")
     models(log)
     log("3/3 HyperFrames")

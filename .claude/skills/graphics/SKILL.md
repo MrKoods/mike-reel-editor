@@ -4,10 +4,10 @@ description: Step 5 of Mike's reel editing. Plan the hook label and pop-up chips
 ---
 # Graphics plan
 
-Inputs: the reel's words with their times (`jobs/JOB/reels/<id>/words.txt`, written by assemble), the
+Inputs: the reel's words with their times (`Clips/JOB/reels/<id>/words.txt`, written by assemble), the
 script's `on_screen` and `direction` in `library/scripts.json`, `rules/compliance.json`,
 `rules/editing-rules.md`, and `examples/work-coverage.plan.json` (the approved model answer).
-Write `jobs/JOB/reels/<id>/plan.json`. Skip it for the `clean` and `raw` styles (no pop-ups).
+Write `Clips/JOB/reels/<id>/plan.json`. Skip it for the `clean` and `raw` styles (no pop-ups).
 
 ## What to write
 - `hook`: `{"text": "...", "until": {"t": 4.3}}`. 3 to 5 words naming the topic over the first sentence.

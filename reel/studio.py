@@ -1,14 +1,14 @@
-"""Settings (studio.json) and job state (jobs/<job>/job.json).
+"""Settings (studio.json) and job state (Clips/<job>/job.json in the studio folder).
 
 One job = one raw clip. A clip can hold one or more reels (several scripts, or retakes of one), so each
-reel gets its own folder under jobs/<job>/reels/<reel id>/. job.json records every step's status, so the
+reel gets its own folder under Clips/<job>/reels/<reel id>/. job.json records every step's status, so the
 agent can stop at any point and pick up where it left off.
 """
 import json
 import time
 from pathlib import Path
 
-from .config import DRIVE_FOLDERS, JOBS, SETTINGS
+from .config import DRIVE_FOLDERS, JOBS, SETTINGS, STUDIO
 
 CLIP_STEPS = ["intake", "log", "select"]
 REEL_STEPS = ["assemble", "graphics", "finish", "qc", "deliver"]
@@ -31,6 +31,14 @@ def save_json(path, obj):
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     tmp.replace(p)
+
+
+def here(path, folder):
+    """A file path saved in a report, found again if the studio folder has moved since: same name in folder."""
+    if not path:
+        return None
+    p = Path(path)
+    return p if p.exists() else Path(folder) / p.name
 
 
 # ---------- settings ----------

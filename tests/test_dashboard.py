@@ -35,9 +35,10 @@ def _at(epoch):
 @pytest.fixture
 def jobs(tmp_path, monkeypatch):
     import reel.studio as S
-    root = tmp_path / "jobs"
-    root.mkdir()
+    root = tmp_path / "studio" / "Clips"
+    root.mkdir(parents=True)
     monkeypatch.setattr(S, "JOBS", root)
+    monkeypatch.setattr(S, "STUDIO", root.parent)
     return root
 
 
@@ -117,7 +118,7 @@ def test_look_at_lines_place_in_clip_and_reel(jobs):
 def test_batch1_shape_waits_for_nick_on_look_at(jobs):
     job = make_job(jobs)
     c = D.card(job, "1.3B", lib={}, preferred={})
-    assert c["current"] == "graphics" and c["status"] == "waiting"
+    assert c["current"] == "graphics" and c["status"] == "waiting" and c["lane"] == "review"
     assert "decide 3 LOOK AT lines" in c["reason"]
     assert c["flags"] == 1  # "financial advisor" is in the reel's words
     states = {s["step"]: s["state"] for s in c["steps"]}
@@ -131,10 +132,11 @@ def test_decisions_move_card_to_claude(jobs):
     assert D.card(job, "1.3B", {}, {})["status"] == "waiting"  # "not sure" is still open
     D.save_decisions(job.name, "1.3B", {ids[2]: "keep"})
     c = D.card(job, "1.3B", {}, {})
-    assert c["status"] == "claude" and "plan.json" in c["prompt"]
+    assert c["status"] == "claude" and "plan.json" in c["prompt"] and c["lane"] == "graphics"
     D.save_decisions(job.name, "1.3B", {ids[0]: "cut"})
     c = D.card(job, "1.3B", {}, {})
     assert c["status"] == "claude" and "Apply my decisions.json for IMG_1000 (1.3B)" in c["prompt"]
+    assert c["lane"] == "review"  # still part of Nick's review until Claude has applied it
 
 
 def test_rerun_select_makes_later_steps_out_of_date(jobs):
@@ -300,8 +302,89 @@ def test_runner_one_command_per_job():
     r.start("jobA", ["lint", "x"], job="jobA", step="qc")  # free again
 
 
-def test_shortcut_text(tmp_path):
-    t = D.shortcut_text(python=r"C:\Py\python.exe", repo=r"C:\repo")
+def test_preferred_lives_in_the_studio_folder(jobs):
+    job = make_job(jobs)
+    D.set_preferred(job.name, "1.3B")
+    assert (jobs.parent / "preferred-takes.json").exists()
+
+
+def test_select_waiting_is_the_approve_lane(jobs):
+    job = make_job(jobs)
+    job.data["steps"]["select"] = {"status": "waiting", "at": _at(time.time())}
+    job.save()
+    c = D.card(job, "1.3B", {}, {})
+    assert c["current"] == "select" and c["lane"] == "approve" and c["status"] == "waiting"
+
+
+def test_workflow_has_every_step_and_three_checkpoints():
+    lanes = [w["lane"] for w in D.WORKFLOW]
+    assert [x for x in lanes if x in D.STEPS] == D.STEPS
+    assert [w["lane"] for w in D.WORKFLOW if w["who"] == "you" and w["lane"] not in D.STEPS] == ["approve", "review", "watch"]
+    assert all(w["does"] and w["you"] for w in D.WORKFLOW)
+
+
+def test_key_files_relative_to_studio(jobs):
+    job = make_job(jobs)
+    D.save_notes(job.name, "1.3B", "hi")
+    files = {f["what"]: f["path"] for f in D.key_files(job, "1.3B")}
+    assert files["Your notes"] == str(Path("Clips") / job.name / "reels" / "1.3B" / "nick-notes.md")
+    assert "Paper edit: the takes Claude kept" in files
+
+
+def test_open_folder_refuses_unknown_places(jobs, monkeypatch):
+    job = make_job(jobs)
+    opened = []
+    monkeypatch.setattr(D.os, "startfile", lambda p: opened.append(p), raising=False)
+    assert D.open_folder("reel", job.name, "1.3B") == job.reel_dir("1.3B")
+    with pytest.raises(ValueError):
+        D.open_folder("C:\\Windows")
+    with pytest.raises(FileNotFoundError):
+        D.open_folder("clip", "..")
+    with pytest.raises(FileNotFoundError, match="delivered"):
+        D.open_folder("review", job.name, "1.3B")
+    assert opened == [str(job.reel_dir("1.3B"))]
+
+
+def test_config_reads_the_studio_folder(tmp_path, monkeypatch):
+    import reel.config as C
+    st = tmp_path / "studio.json"
+    monkeypatch.setattr(C, "SETTINGS", st)
+    monkeypatch.delenv("REEL_JOBS", raising=False)
+    st.write_text(json.dumps({"drive_root": "x", "studio": str(tmp_path / "Mike Reels Studio")}))
+    assert C._folders() == (tmp_path / "Mike Reels Studio", tmp_path / "Mike Reels Studio" / "Clips")
+    st.write_text(json.dumps({"drive_root": "x"}))
+    assert C._folders() == (C.ROOT / "jobs", C.ROOT / "jobs")  # before setup --studio: as it was
+    monkeypatch.setenv("REEL_JOBS", str(tmp_path / "j"))
+    assert C._folders() == (tmp_path / "j", tmp_path / "j")
+
+
+def test_setup_studio_moves_old_jobs_and_installs(tmp_path, monkeypatch):
+    import reel.setup as SU
+    repo = tmp_path / "repo"
+    (repo / "jobs" / "2026-12-21_IMG_1").mkdir(parents=True)
+    (repo / "jobs" / "2026-12-21_IMG_1" / "job.json").write_text("{}")
+    (repo / "jobs" / "tracker-updates.csv").write_text("when,reel\n")
+    settings = repo / "studio.json"
+    settings.write_text(json.dumps({"drive_root": "G:/x"}))
+    monkeypatch.setattr(SU, "ROOT", repo)
+    monkeypatch.setattr(SU, "SETTINGS", settings)
+    monkeypatch.setattr(D, "SETTINGS", settings)
+    shortcuts = []
+    monkeypatch.setattr(D, "make_shortcut", lambda lnk, target, wd: shortcuts.append((lnk, target)) or lnk)
+    monkeypatch.setattr(D, "desktop_dir", lambda: tmp_path / "Desktop")
+    folder = SU.studio(tmp_path / "Mike Reels Studio", log=lambda *_: None)
+    assert (folder / "Clips" / "2026-12-21_IMG_1" / "job.json").exists()
+    assert (folder / "tracker-updates.csv").exists() and not (repo / "jobs").exists()
+    assert json.loads(settings.read_text())["studio"] == str(folder)
+    assert str(folder) in json.loads((repo / ".claude" / "settings.local.json").read_text())["permissions"]["additionalDirectories"]
+    assert (folder / "Open Dashboard.cmd").read_bytes().startswith(b"@echo off")
+    readme = (folder / "START HERE.txt").read_text(encoding="utf-8")
+    assert "Review rough cut" in readme and "nick-notes.md" in readme
+    if os.name == "nt":
+        assert shortcuts and shortcuts[0][1] == folder / "Open Dashboard.cmd"
+    SU.studio(tmp_path / "Mike Reels Studio", log=lambda *_: None)  # safe to run again
+
+
+def test_launcher_text():
+    t = D.launcher_text(python=r"C:\Py\python.exe", repo=r"C:\repo")
     assert 'cd /d "C:\\repo"' in t and '"C:\\Py\\python.exe" -m reel dashboard' in t and t.endswith("\r\n")
-    f = D.install_shortcut(tmp_path)
-    assert f.name == "Mike Reel Dashboard.cmd" and f.read_bytes().startswith(b"@echo off")

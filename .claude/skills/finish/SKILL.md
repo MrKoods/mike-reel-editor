@@ -6,7 +6,7 @@ description: Step 6 of Mike's reel editing. Final render - captions, graphics, m
 
 1. `python -m reel finish JOB --reel <id>` (uses `reels/<id>/plan.json` and studio.json's default style;
    `--style clean` or `raw` for the other looks). The graphics render is the slow part (several minutes).
-2. Output: `jobs/JOB/reels/<id>/<id> - editor.mp4` and `report_editor.json`.
+2. Output: `Clips/JOB/reels/<id>/<id> - editor.mp4` and `report_editor.json`.
 3. Sound (done here): voice cleanup, music ducking under the voice at the style's level, whooshes on swipes,
    pops on chips, then -14 LUFS for Reels/Shorts.
 4. Read what it prints:

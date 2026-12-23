@@ -5,7 +5,7 @@ description: Step 1 of Mike's reel editing. Use when new raw clips are in the Dr
 # Intake
 
 1. `python -m reel intake`
-   - Each new video in `Mike Reels/1 Inbox` becomes `jobs/<date>_<clip name>/` with a working copy
+   - Each new video in `Mike Reels/1 Inbox` becomes `Clips/<date>_<clip name>/` in the studio folder with a working copy
      (`work.mp4`: 30 fps, standard colour, 48 kHz audio).
    - The original moves to `Mike Reels/Raw Archive`. Use `--keep` to leave originals in the Inbox (testing).
 2. Read the notes it prints. "HDR clip ... no zscale" means colours may look washed out: tell Nick the fix
