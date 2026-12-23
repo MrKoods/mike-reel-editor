@@ -40,6 +40,21 @@ async function openFolder(target, job, reel) {
   try { const r = await api("/api/open", { target, job, reel }); toast("Opened " + r.opened); }
   catch (e) { toast(e.message, true); }
 }
+// Drag a video out of the page: Chrome saves it as a file wherever it's dropped (desktop, a folder, an upload box).
+function dragVideo(el, url, name) {
+  if (!url) return;
+  el.setAttribute("draggable", "true");
+  el.addEventListener("dragstart", e => {
+    const abs = location.origin + url;
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("DownloadURL", `video/mp4:${name.replace(/:/g, "-")}:${abs}`);
+    e.dataTransfer.setData("text/uri-list", abs);
+    e.dataTransfer.setData("text/plain", abs);
+    el.classList.add("dragging");
+  });
+  el.addEventListener("dragend", () => el.classList.remove("dragging"));
+}
+
 function copy(text) { navigator.clipboard.writeText(text).then(() => toast("Copied. Paste it into Claude Code.")); }
 
 // ---------- routing ----------
@@ -199,12 +214,13 @@ async function showBoard(quiet) {
     <div class="section-h"><h2>Where the batch is</h2><span class="muted">the 9 steps · ✅ done · ▶ now · ⏭ next</span></div>
     <div class="check">${check}</div>
     <div class="section-h"><h2>Workflow board</h2><span class="muted">left to right: ${WHO_ICON.code} button steps ·
-      ${WHO_ICON.claude} Claude · ${WHO_ICON.you} your checkpoints. Click a card to open the reel. <a href="#/guide">How it works</a></span></div>
+      ${WHO_ICON.claude} Claude · ${WHO_ICON.you} your checkpoints. Click a card to open the reel; drag a card onto your
+      desktop, a folder or an upload window to copy its newest video. <a href="#/guide">How it works</a></span></div>
     <div class="board" style="grid-template-columns:${gridCols}">${cols}</div>`;
   if ($("#copy-all")) $("#copy-all").onclick = () => copy(allPrompts);
-  document.querySelectorAll(".card").forEach(el => el.onclick = e => {
-    if (e.target.closest(".star")) return;
-    location.hash = el.dataset.href;
+  document.querySelectorAll(".card").forEach(el => {
+    el.onclick = e => { if (!e.target.closest(".star")) location.hash = el.dataset.href; };
+    dragVideo(el, el.dataset.vurl, el.dataset.vname || "");
   });
   document.querySelectorAll(".card .star").forEach(el => el.onclick = async e => {
     e.stopPropagation();
@@ -221,11 +237,13 @@ function cardHtml(c) {
   if (c.stale && c.stale.length) badges.push(`<span class="pill b-stale">↻ out of date: ${esc(c.stale.join(", "))}</span>`);
   if (c.notes) badges.push(`<span class="pill b-stale">✎ notes</span>`);
   const star = c.reel ? `<button class="star ${c.preferred ? "on" : ""}" title="Preferred take" data-job="${esc(c.job)}" data-reel="${esc(c.reel)}">★</button>` : "";
-  return `<div class="card" data-href="${reelHref(c)}">
+  const v = c.video;
+  return `<div class="card" data-href="${reelHref(c)}" ${v ? `data-vurl="${esc(v.url)}" data-vname="${esc(v.name)}" title="Click to open · drag to copy the ${esc(v.label.toLowerCase())}"` : ""}>
     <div class="row1"><span class="clip">${esc(c.clip)}</span>${star}</div>
     <div class="topic">${c.script ? `<b>${esc(c.script)}</b> · ` : ""}${esc(c.topic || "no script yet")}</div>
     <div class="badges"><span class="pill s-${c.status}">${STATUS[c.status] || esc(c.status)}</span>${badges.join("")}</div>
-    <div class="why">${esc(c.reason)}</div></div>`;
+    <div class="why">${esc(c.reason)}</div>
+    ${v ? `<div class="drag-hint">⠿ drag: ${esc(v.label.toLowerCase())}</div>` : ""}</div>`;
 }
 
 // ---------- how it works ----------
@@ -347,9 +365,10 @@ async function showReel(job, reel, keepVideo) {
       ${d.running.length ? `<div class="blocked purple">Running now: ${d.running.map(r => esc(r.step)).join(", ")}</div>` : ""}</details>
     <div class="grid2">
       <div>
-        <div class="panel"><div class="vtabs" id="vtabs"></div><video id="vid" controls preload="metadata"></video></div>
+        <div class="panel"><div class="vtabs" id="vtabs"></div><video id="vid" controls preload="metadata"></video>
+          <div class="drag-handle" id="drag-cur" title="Drag onto your desktop, a folder or an upload window">⠿ Drag this video out</div></div>
         <div class="panel"><h2>Transcript <span class="muted" id="tl-label" style="font-weight:400"></span></h2>
-          <div class="legend">Click a word to jump there. <span style="border-bottom:2px solid #f0a73a">LOOK AT</span> ·
+          <div class="legend">Click a word to jump there. <span style="border-bottom:2px solid var(--amber)">LOOK AT</span> ·
             <span style="background:var(--red-bg);color:var(--red)">flag</span> · <s class="muted">not in this reel</s></div>
           <div class="words" id="words"></div></div>
       </div>
@@ -368,9 +387,23 @@ async function showReel(job, reel, keepVideo) {
 
   // video
   VID = $("#vid");
-  $("#vtabs").innerHTML = d.videos.map(v => `<button data-k="${esc(v.key)}">${esc(v.label)}</button>`).join("") ||
+  $("#vtabs").innerHTML = d.videos.map(v => `<button data-k="${esc(v.key)}" title="Click to play · drag to copy the file">${esc(v.label)}</button>`).join("") ||
     `<span class="muted">No video yet.</span>`;
-  document.querySelectorAll("#vtabs button").forEach(x => x.onclick = () => pickVideo(x.dataset.k));
+  document.querySelectorAll("#vtabs button").forEach(x => {
+    x.onclick = () => pickVideo(x.dataset.k);
+    const v = d.videos.find(y => y.key === x.dataset.k);
+    dragVideo(x, v.url, v.name);
+  });
+  const handle = $("#drag-cur");
+  handle.setAttribute("draggable", "true");
+  handle.addEventListener("dragstart", e => {
+    if (!curVideo) return e.preventDefault();
+    const abs = location.origin + curVideo.url;
+    e.dataTransfer.effectAllowed = "copy";
+    e.dataTransfer.setData("DownloadURL", `video/mp4:${curVideo.name.replace(/:/g, "-")}:${abs}`);
+    e.dataTransfer.setData("text/uri-list", abs);
+  });
+  if (!d.videos.length) handle.classList.add("hidden");
   const start = d.videos.find(v => v.key === prevKey) || d.videos.find(v => v.key.startsWith("final")) ||
     d.videos.find(v => v.key === "rough") || d.videos[0];
   if (start) pickVideo(start.key, prevTime);
@@ -398,6 +431,7 @@ function pickVideo(key, t = 0) {
   if (!v) return;
   curVideo = v;
   document.querySelectorAll("#vtabs button").forEach(b => b.classList.toggle("on", b.dataset.k === key));
+  if ($("#drag-cur")) $("#drag-cur").textContent = `⠿ Drag out: ${v.name}`;
   VID.src = v.url;
   if (t) VID.addEventListener("loadedmetadata", () => { VID.currentTime = t; }, { once: true });
   renderWords();

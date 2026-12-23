@@ -388,3 +388,17 @@ def test_setup_studio_moves_old_jobs_and_installs(tmp_path, monkeypatch):
 def test_launcher_text():
     t = D.launcher_text(python=r"C:\Py\python.exe", repo=r"C:\repo")
     assert 'cd /d "C:\\repo"' in t and '"C:\\Py\\python.exe" -m reel dashboard' in t and t.endswith("\r\n")
+
+
+def test_card_drags_its_newest_video(jobs):
+    job = make_job(jobs)
+    rd = job.reel_dir("1.3B")
+    (job.path / "work.mp4").write_bytes(b"x")
+    assert D.card(job, "1.3B", {}, {})["video"]["name"] == "IMG_1000 - working copy.mp4"
+    (rd / "1.3B - rough cut.mp4").write_bytes(b"x")
+    assert D.card(job, "1.3B", {}, {})["video"]["name"] == "IMG_1000 1.3B - rough cut.mp4"
+    (rd / "1.3B - editor.mp4").write_bytes(b"x")
+    v = D.card(job, "1.3B", {}, {})["video"]
+    assert v["name"] == "IMG_1000 1.3B - final editor.mp4" and v["url"].startswith(f"/media/{job.name}/reels/1.3B/")
+    keys = [x["key"] for x in D.reel_detail(job.name, "1.3B")["videos"]]
+    assert keys == ["work", "rough", "final-editor"]  # player tabs in the order they're made

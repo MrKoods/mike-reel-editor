@@ -516,8 +516,9 @@ def card(job, rid=None, lib=None, preferred=None):
         lane = "watch"
 
     pref = preferred.get(rid) if rid else None
+    vids = video_versions(job, rid)
     return {
-        "lane": lane,
+        "lane": lane, "video": {k: vids[0][k] for k in ("url", "name", "label")} if vids else None,
         "key": f"{job.name}/{rid}" if rid else job.name,
         "job": job.name, "reel": rid, "clip": clip,
         "script": rid, "topic": (script or {}).get("topic") or reel_info.get("title", ""),
@@ -661,6 +662,27 @@ def media_url(job, path):
     return f"/media/{quote(job.name)}/{quote(rel)}?v={int(mtime(path) or 0)}"
 
 
+def video_versions(job, rid=None):
+    """Every video of a reel, newest stage first: final render(s), rough cut, working copy of the clip.
+    name = the file name it gets when Nick drags it out of the page."""
+    clip, out = clip_name(job), []
+    if rid:
+        rd = job.reel_dir(rid)
+        rough = rd / f"{rid} - rough cut.mp4"
+        for f in sorted(rd.glob(f"{rid} - *.mp4")):
+            if f != rough:
+                style = f.stem.split(" - ", 1)[-1]
+                out.append({"key": "final-" + style, "label": f"Final render ({style})", "timeline": "reel",
+                            "url": media_url(job, f), "name": f"{clip} {rid} - final {style}.mp4"})
+        if rough.exists():
+            out.append({"key": "rough", "label": "Rough cut", "timeline": "reel", "url": media_url(job, rough),
+                        "name": f"{clip} {rid} - rough cut.mp4"})
+    if job.work.exists():
+        out.append({"key": "work", "label": "Working copy (whole clip)", "timeline": "source",
+                    "url": media_url(job, job.work), "name": f"{clip} - working copy.mp4"})
+    return out
+
+
 def _w(words):
     return [{"w": w["text"], "t": w["start"], "e": w["end"]} for w in words or []]
 
@@ -678,19 +700,7 @@ def reel_detail(job_name, rid=None):
     reel_words = load_json(rd / "words.json", []) if rid else []
     segs = load_json(job.path / "segments.json", []) or []
 
-    videos = []
-    if job.work.exists():
-        videos.append({"key": "work", "label": "Working copy (whole clip)", "url": media_url(job, job.work),
-                       "timeline": "source"})
-    if rid:
-        rough = rd / f"{rid} - rough cut.mp4"
-        if rough.exists():
-            videos.append({"key": "rough", "label": "Rough cut", "url": media_url(job, rough), "timeline": "reel"})
-        for f in sorted(rd.glob(f"{rid} - *.mp4")):
-            if f != rough:
-                style = f.stem.split(" - ", 1)[-1]
-                videos.append({"key": "final-" + style, "label": f"Final render ({style})",
-                               "url": media_url(job, f), "timeline": "reel"})
+    videos = list(reversed(video_versions(job, rid)))  # working copy, rough cut, final: the order they're made
 
     edl = load_json(job.path / "edl.json", {}) or {}
     edl_reel = next((r for r in edl.get("reels", []) if r.get("id") == rid), None) if rid else None
